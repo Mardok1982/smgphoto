@@ -303,8 +303,7 @@ enum IU {
         let s = min(1, Double(maxDim) / Double(max(img.width, img.height)))
         let w = max(1, Int(Double(img.width) * s)), h = max(1, Int(Double(img.height) * s))
         var result: CGRect?
-        if let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
-                               space: nil, bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) {
+        if let ctx = rgbaContext(width: w, height: h) {
             ctx.interpolationQuality = .high
             ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
             if let data = ctx.data {
@@ -314,11 +313,11 @@ enum IU {
                 for row in 0..<h {
                     let rp = p + row * bpr
                     var first = -1
-                    for x in 0..<w where rp[x] > 2 { first = x; break }
+                    for x in 0..<w where rp[x * 4 + 3] > 2 { first = x; break }
                     if first < 0 { continue }
                     var last = first
                     var x = w - 1
-                    while x > first { if rp[x] > 2 { last = x; break }; x -= 1 }
+                    while x > first { if rp[x * 4 + 3] > 2 { last = x; break }; x -= 1 }
                     minX = min(minX, first); maxX = max(maxX, last)
                     minRow = min(minRow, row); maxRow = max(maxRow, row)
                 }
