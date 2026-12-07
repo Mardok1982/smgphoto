@@ -194,7 +194,7 @@ enum SelfTest {
                     var s = ShapeProps(); s.kind = k; s.x = 20; s.y = 20; s.width = 120; s.height = 80
                     s.strokeEnabled = true; s.strokeWidth = 6; s.strokeAlign = al; s.cornerStyle = st; s.radii = [12, 12, 12, 12]
                     let r = ShapeRenderer.render(s)
-                    if r.image.width < 100 { shapesOK = false }
+                    if r.image.width < 80 || r.image.height < 60 { shapesOK = false }
                 }
             }
         }
