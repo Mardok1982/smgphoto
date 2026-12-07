@@ -68,13 +68,14 @@ final class StrokeSession {
         let full = CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height)
         let r = dirty.intersection(full).integral
         guard let data = ctx.data, !r.isNull, r.width >= 1, r.height >= 1 else { return CIImage.empty() }
+        // Strisce di righe intere: solo l'altezza della zona dipinta viene inviata alla scheda grafica.
         let bpr = ctx.bytesPerRow
-        let topRow = ctx.height - Int(r.maxY)
-        let start = topRow * bpr + Int(r.minX) * 4
-        let count = (Int(r.height) - 1) * bpr + Int(r.width) * 4
-        let d = Data(bytesNoCopy: data.advanced(by: start), count: count, deallocator: .none)
-        return CIImage(bitmapData: d, bytesPerRow: bpr, size: r.size, format: .RGBA8, colorSpace: IU.sRGB)
-            .transformed(by: CGAffineTransform(translationX: r.minX, y: r.minY))
+        let topRow = max(0, ctx.height - Int(r.maxY))
+        let rows = min(Int(r.height), ctx.height - topRow)
+        let d = Data(bytesNoCopy: data.advanced(by: topRow * bpr), count: rows * bpr, deallocator: .none)
+        return CIImage(bitmapData: d, bytesPerRow: bpr, size: CGSize(width: ctx.width, height: rows),
+                       format: .RGBA8, colorSpace: IU.sRGB)
+            .transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(ctx.height - topRow - rows)))
     }
 }
 
