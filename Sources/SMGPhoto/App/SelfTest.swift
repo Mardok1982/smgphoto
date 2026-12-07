@@ -33,8 +33,8 @@ enum SelfTest {
         for (name, apply) in styles {
             let d = EditorDocument()
             d.newDocument(width: 700, height: 300, dpi: 72, background: RGBAColor(r: 0.85, g: 0.88, b: 0.92))
-            d.addTextLayer(at: CGPoint(x: 60, y: 150))
-            d.updateText { $0.text = "SMG Photo"; $0.fontSize = 150; $0.color = RGBAColor(r: 0.2, g: 0.45, b: 0.95) }
+            d.addTextLayer(at: CGPoint(x: 50, y: 160))
+            d.updateText { $0.text = "SMG Photo"; $0.fontSize = 120; $0.color = RGBAColor(r: 0.2, g: 0.45, b: 0.95) }
             d.editActive("fx") { apply(&$0.effects) }
             if let img = d.flattenedImage() { save(img, name, dir) }
         }

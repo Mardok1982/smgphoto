@@ -199,10 +199,12 @@ enum TextRenderer {
         para.alignment = t.align.ns
         para.lineHeightMultiple = CGFloat(max(0.5, t.lineSpacing))
         para.lineBreakMode = .byWordWrapping
-        return [.font: font(t, scale: scale),
-                .foregroundColor: t.color.nsColor,
-                .paragraphStyle: para,
-                .kern: CGFloat(t.tracking / 1000 * t.fontSize) * scale]
+        var attrs: [NSAttributedString.Key: Any] = [.font: font(t, scale: scale),
+                                                     .foregroundColor: t.color.nsColor,
+                                                     .paragraphStyle: para]
+        // La spaziatura va aggiunta solo se diversa da zero: altrimenti il giustificato allarga le lettere.
+        if t.tracking != 0 { attrs[.kern] = CGFloat(t.tracking / 1000 * t.fontSize) * scale }
+        return attrs
     }
 
     /// Margine attorno al testo "punto".

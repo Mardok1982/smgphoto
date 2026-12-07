@@ -345,23 +345,29 @@ enum EffectsRenderer {
         let toward = h.transformed(by: CGAffineTransform(translationX: -dx, y: -dy))
         let away = h.transformed(by: CGAffineTransform(translationX: dx, y: dy))
 
-        func scaled(_ i: CIImage, _ m: CGFloat, _ bias: CGFloat) -> CIImage {
+        // Metto "verso la luce" nel canale rosso e "lontano" nel verde, poi li combino in un'unica immagine opaca.
+        func channel(_ i: CIImage, red: Bool) -> CIImage {
             let f = CIFilter.colorMatrix(); f.inputImage = i
-            f.rVector = CIVector(x: m, y: 0, z: 0, w: 0)
-            f.gVector = CIVector(x: 0, y: m, z: 0, w: 0)
-            f.bVector = CIVector(x: 0, y: 0, z: m, w: 0)
-            f.biasVector = CIVector(x: bias, y: bias, z: bias, w: 0)
-            let cl = CIFilter.colorClamp(); cl.inputImage = f.outputImage
-            return cl.outputImage ?? i
+            f.rVector = red ? CIVector(x: 1, y: 0, z: 0, w: 0) : CIVector(x: 0, y: 0, z: 0, w: 0)
+            f.gVector = red ? CIVector(x: 0, y: 0, z: 0, w: 0) : CIVector(x: 1, y: 0, z: 0, w: 0)
+            f.bVector = CIVector(x: 0, y: 0, z: 0, w: 0)
+            return f.outputImage ?? i
         }
-        // v = 0.5 + (away − toward)/2  → > 0.5 sul lato verso la luce
-        let half1 = scaled(away, 0.5, 0)
-        let half2 = scaled(toward, -0.5, 0.5)
-        let add = CIFilter.additionCompositing(); add.inputImage = half1; add.backgroundImage = half2
-        guard let v = add.outputImage?.cropped(to: rect) else { return body }
-        let depth = CGFloat(max(0.1, b.depth)) * 2
-        let lightMask = scaled(v, (b.up ? 2 : -2) * depth, (b.up ? -1 : 1) * depth)
-        let darkMask = scaled(v, (b.up ? -2 : 2) * depth, (b.up ? 1 : -1) * depth)
+        let mx = CIFilter.maximumCompositing()
+        mx.inputImage = channel(toward, red: true)
+        mx.backgroundImage = channel(away, red: false)
+        guard let both = mx.outputImage?.cropped(to: rect) else { return body }
+        // luce = k·(lontano − verso), ombra = k·(verso − lontano)
+        let kk = CGFloat(max(0.1, b.depth)) * 3 * (b.up ? 1 : -1)
+        func mask(_ sign: CGFloat) -> CIImage {
+            let f = CIFilter.colorMatrix(); f.inputImage = both
+            let v = CIVector(x: -kk * sign, y: kk * sign, z: 0, w: 0)
+            f.rVector = v; f.gVector = v; f.bVector = v
+            let cl = CIFilter.colorClamp(); cl.inputImage = f.outputImage
+            return cl.outputImage ?? both
+        }
+        let lightMask = mask(1)
+        let darkMask = mask(-1)
 
         func toned(_ mask: CIImage, _ c: RGBAColor, _ o: Double) -> CIImage {
             let m = CIFilter.maskToAlpha(); m.inputImage = mask
