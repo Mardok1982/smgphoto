@@ -1,0 +1,64 @@
+# SMGPhoto
+
+Fotoritocco essenziale per Mac (macOS 14 Sonoma o successivo), con intelligenza artificiale integrata.
+Solo gli strumenti principali, livelli come in Photoshop ed esportazione RGB e CMYK.
+Il formato nativo si chiama **.smgphoto**.
+
+## Scaricare l'app già pronta
+
+1. Apri la scheda **Actions** del repository e scegli l'ultima esecuzione verde «Compila SMGPhoto per macOS».
+2. In fondo, in **Artifacts**, scarica **SMGPhoto-macOS** e scompattalo (dentro c'è `SMGPhoto-macOS.zip` con `SMGPhoto.app`).
+3. Sposta `SMGPhoto.app` in Applicazioni.
+4. La prima volta: clic destro sull'app ▸ **Apri** ▸ **Apri** (l'app non è firmata da uno sviluppatore Apple registrato).
+   Se macOS dice che è danneggiata, apri il Terminale e scrivi: `xattr -cr /Applications/SMGPhoto.app`
+
+## Compilarla da soli
+
+Con Xcode 16 o successivo: apri la cartella del progetto (`Package.swift`) in Xcode e premi ▶︎.
+Per creare `SMGPhoto.app`: `bash scripts/build_app.sh` (il risultato è in `build/`).
+
+## Cosa c'è
+
+**Livelli**: nuovo, duplica, elimina, riordina (anche trascinando), unisci sotto, unisci tutto, blocca, nascondi,
+opacità, 16 metodi di fusione, maschere di livello, livelli di testo modificabili.
+
+**Strumenti**: Sposta (V), Selezione rettangolare (M) ed ellittica (O), Lazo (L), Selezione soggetto AI (W),
+Pennello (B), Gomma (E), Sfumatura (G), Riempi (K), Contagocce (I), Testo (T), Taglierina (C), Mano (H), Zoom (Z).
+Selezioni con aggiungi (⇧), sottrai (⌥), interseca (⇧⌥) e sfumatura del bordo.
+
+**Regolazioni** (non distruttive, per livello): esposizione, luminosità, contrasto, alte luci, ombre, gamma,
+saturazione, vividezza, temperatura, tinta, tonalità, seppia, bianco e nero, negativo, nitidezza,
+riduzione rumore, sfocatura, vignettatura.
+
+**Effetti di livello**: ombra esterna, traccia (contorno), bagliore esterno.
+
+**Immagine**: dimensione immagine, dimensione quadro, rotazioni, riflessioni, ritaglio, trasforma livello (⌘T).
+
+**Esportazione**: PNG, JPEG, TIFF in RGB (sRGB, Display P3, Adobe RGB) oppure in CMYK (JPEG e TIFF) con il profilo
+CMYK generico di macOS o con un profilo ICC della tipografia (es. Coated FOGRA39), DPI e intento di rendering.
+
+Non ci sono, di proposito: toppa, timbro clone, pennello correttivo, bacchetta magica e gli altri strumenti
+che oggi sono sostituiti dall'AI.
+
+## Intelligenza artificiale
+
+| Funzione | Chi la fa | Costo |
+|---|---|---|
+| Selezione soggetto, rimozione sfondo | Apple Vision, sul Mac | gratis, anche offline |
+| Genera nel web / Copia e apri ChatGPT o Claude | il tuo abbonamento, nel browser | nessun costo in più |
+| Genera immagine, riempimento generativo, upscaling AI | API di OpenAI (GPT Image) | a consumo |
+| Migliora prompt, analizza immagine, auto-regolazione | API di Anthropic (Claude) | a consumo |
+
+Le chiavi API si inseriscono in **SMGPhoto ▸ Impostazioni** (⌘,) e restano nel Portachiavi del Mac.
+Nelle stesse impostazioni puoi cambiare il nome del modello (predefiniti: `gpt-image-2` e `claude-sonnet-5-5`).
+
+### Senza API (con l'abbonamento)
+- **Genera nel web**: scrivi il prompt nel pannello AI e premi «Genera nel web con il tuo abbonamento».
+  Si apre ChatGPT con il prompt già scritto; quando l'immagine è pronta fai clic destro ▸ **Copia immagine**
+  e torna in SMGPhoto: l'immagine arriva da sola come nuovo livello.
+- **Copia e apri ChatGPT / Claude**: copia l'immagine (o la selezione) da modificare; poi incolla il risultato con ⌘V.
+
+## Formato .smgphoto
+
+File unico: intestazione `SMGPHOTO` + versione, manifesto JSON (livelli, posizioni, opacità, fusione,
+regolazioni, effetti, testo) e i dati dei livelli e delle maschere in PNG senza perdita, più un'anteprima JPEG.

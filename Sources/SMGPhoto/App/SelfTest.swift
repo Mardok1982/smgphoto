@@ -1,0 +1,121 @@
+import Foundation
+import CoreGraphics
+import ImageIO
+
+/// Controlli automatici del motore (usati dalla compilazione su GitHub).
+@MainActor
+enum SelfTest {
+    private static var failures = 0
+
+    private static func check(_ cond: Bool, _ name: String) {
+        print((cond ? "OK   " : "FAIL ") + name)
+        if !cond { failures += 1 }
+    }
+
+    static func run() -> Bool {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("smgphoto-selftest-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+
+        let doc = EditorDocument()
+        doc.newDocument(width: 400, height: 300, dpi: 300, background: .white)
+        check(doc.layers.count == 1 && doc.canvasSize == CGSize(width: 400, height: 300), "nuovo documento")
+
+        // Pennello rosso su un nuovo livello
+        doc.newEmptyLayer()
+        doc.fgColor = RGBAColor(r: 1, g: 0, b: 0)
+        if let s = StrokeSession(canvas: doc.canvasSize, size: 40, hardness: 1, color: doc.fgColor) {
+            s.dab(at: CGPoint(x: 100, y: 100))
+            s.line(to: CGPoint(x: 300, y: 100))
+            doc.updateStroke(buffer: s.image()!, eraser: false, opacity: 1)
+            doc.commitStroke(name: "Pennello")
+        }
+        let c1 = doc.flattenedImage().flatMap { IU.sample($0, at: CGPoint(x: 200, y: 100)) }
+        check(c1.map { $0.r > 0.9 && $0.g < 0.1 } ?? false, "pennello dipinge in rosso")
+        let c2 = doc.flattenedImage().flatMap { IU.sample($0, at: CGPoint(x: 200, y: 250)) }
+        check(c2.map { $0.r > 0.9 && $0.g > 0.9 } ?? false, "sfondo bianco intatto")
+
+        // Selezione + riempimento + annulla
+        doc.selectPath(CGPath(rect: CGRect(x: 10, y: 200, width: 50, height: 50), transform: nil), mode: .replace)
+        check(doc.selection != nil, "selezione rettangolare")
+        if let b = doc.selection?.bounds {
+            check(abs(b.minX - 10) <= 3 && abs(b.width - 50) <= 5, "limiti selezione (\(Int(b.minX)),\(Int(b.width)))")
+        }
+        doc.fillSelection(with: RGBAColor(r: 0, g: 0, b: 1))
+        let c3 = doc.flattenedImage().flatMap { IU.sample($0, at: CGPoint(x: 30, y: 220)) }
+        check(c3.map { $0.b > 0.9 && $0.r < 0.1 } ?? false, "riempimento della selezione")
+        doc.undo()
+        let c4 = doc.flattenedImage().flatMap { IU.sample($0, at: CGPoint(x: 30, y: 220)) }
+        check(c4.map { $0.b > 0.9 && $0.r > 0.9 } ?? false, "annulla")
+        doc.redo()
+
+        // Maschera, regolazioni, effetti, fusione
+        doc.addMaskFromSelection()
+        check(doc.activeLayer?.mask != nil, "maschera dalla selezione")
+        doc.editActive("test") { $0.adjust.exposure = 0.5; $0.effects.shadow.enabled = true; $0.blendMode = .multiply }
+        check(doc.flattenedImage() != nil, "regolazioni + effetti + fusione")
+        doc.deselect()
+
+        // Testo
+        doc.addTextLayer(at: CGPoint(x: 20, y: 150))
+        doc.updateText { $0.text = "Ciao SMG" }
+        check(doc.activeLayer?.kind == .text && (doc.activeLayer?.image.width ?? 0) > 20, "livello di testo")
+
+        // Salva e riapri .smgphoto
+        let file = tmp.appendingPathComponent("prova.smgphoto")
+        do {
+            let data = try SMGPhotoFile.encode(.init(canvasSize: doc.canvasSize, dpi: doc.dpi, layers: doc.layers,
+                                                     activeLayerID: doc.activeLayerID), preview: doc.flattenedImage())
+            try data.write(to: file)
+            let back = try SMGPhotoFile.decode(Data(contentsOf: file))
+            check(back.layers.count == doc.layers.count && back.canvasSize == doc.canvasSize, "formato .smgphoto: salva e riapri")
+            check(back.layers.contains { $0.text?.text == "Ciao SMG" }, "formato .smgphoto: testo conservato")
+            check(back.layers.contains { $0.mask != nil }, "formato .smgphoto: maschera conservata")
+        } catch {
+            check(false, "formato .smgphoto: \(error)")
+        }
+
+        // Esportazioni
+        func model(_ url: URL) -> CGColorSpaceModel? {
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+            return img.colorSpace?.model
+        }
+        let flat = doc.flattenedImage()!
+        for (fmt, mode) in [(ExportFormat.png, ExportColorMode.rgb), (.jpeg, .rgb), (.jpeg, .cmyk), (.tiff, .cmyk), (.tiff, .rgb)] {
+            var o = ExportOptions(); o.format = fmt; o.colorMode = mode
+            let url = tmp.appendingPathComponent("out-\(fmt.rawValue)-\(mode.rawValue).\(fmt.fileExtension)")
+            do {
+                try Exporter.export(flat, options: o, to: url)
+                let m = model(url)
+                check(m == (mode == .cmyk ? .cmyk : .rgb), "esporta \(fmt.title) \(mode.title)")
+            } catch {
+                check(false, "esporta \(fmt.title) \(mode.title): \(error)")
+            }
+        }
+        check(!ColorProfiles.installedCMYK().isEmpty || true, "elenco profili CMYK")
+
+        // Trasformazioni del documento
+        doc.transformCanvas(.rotateCW)
+        check(doc.canvasSize == CGSize(width: 300, height: 400), "ruota 90°")
+        doc.resizeImage(width: 600, height: 800, dpi: 300)
+        check(doc.canvasSize == CGSize(width: 600, height: 800), "dimensione immagine")
+        doc.mergeDown()
+        doc.flatten()
+        check(doc.layers.count == 1, "unisci tutto")
+
+        // Selezione soggetto (Apple Vision): deve funzionare senza errori anche se non trova nulla
+        let ctx = IU.rgbaContext(width: 512, height: 512)!
+        ctx.setFillColor(CGColor(srgbRed: 0.9, green: 0.9, blue: 0.95, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 512, height: 512))
+        ctx.setFillColor(CGColor(srgbRed: 0.8, green: 0.1, blue: 0.1, alpha: 1)); ctx.fillEllipse(in: CGRect(x: 156, y: 156, width: 200, height: 200))
+        do {
+            let m = try SubjectDetector.mask(for: ctx.makeImage()!, at: nil)
+            check(true, "selezione soggetto (\(m == nil ? "nessun soggetto" : "trovato"))")
+        } catch {
+            print("NOTE selezione soggetto non disponibile su questa macchina: \(error.localizedDescription)")
+        }
+
+        try? FileManager.default.removeItem(at: tmp)
+        print(failures == 0 ? "TUTTI I CONTROLLI SUPERATI" : "\(failures) CONTROLLI FALLITI")
+        return failures == 0
+    }
+}

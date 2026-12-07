@@ -2,7 +2,6 @@ import SwiftUI
 import AppKit
 import Combine
 
-@main
 struct SMGPhotoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
@@ -111,5 +110,18 @@ enum TextFocus {
     static func send(_ action: String) -> Bool {
         guard isEditingText else { return false }
         return NSApp.sendAction(Selector(action), to: nil, from: nil)
+    }
+}
+
+/// Punto di ingresso: `SMGPhoto --selftest` esegue i controlli automatici senza interfaccia.
+@main
+@MainActor
+enum Entry {
+    static func main() {
+        if CommandLine.arguments.contains("--selftest") {
+            let ok = SelfTest.run()
+            exit(ok ? 0 : 1)
+        }
+        SMGPhotoApp.main()
     }
 }
