@@ -1,0 +1,188 @@
+import Foundation
+import AppKit
+import CoreGraphics
+
+enum ChatApp {
+    case chatGPT, claude
+    var url: URL {
+        switch self {
+        case .chatGPT: URL(string: "https://chatgpt.com/")!
+        case .claude: URL(string: "https://claude.ai/new")!
+        }
+    }
+}
+
+/// Funzioni di intelligenza artificiale del documento.
+extension EditorDocument {
+
+    /// Formato supportato dalle API immagini di OpenAI più vicino alle proporzioni date.
+    static func apiSize(for s: CGSize) -> (width: Int, height: Int, label: String) {
+        let a = s.width / max(s.height, 1)
+        if a > 1.25 { return (1536, 1024, "1536x1024") }
+        if a < 0.8 { return (1024, 1536, "1024x1536") }
+        return (1024, 1024, "1024x1024")
+    }
+
+    // MARK: Senza API (abbonamento ChatGPT / Claude)
+
+    /// Copia l'immagine (o la selezione) negli appunti e apre ChatGPT o Claude nel browser.
+    func handOff(to app: ChatApp) {
+        guard let full = flattenedImage() else { return }
+        var img = full
+        if let sel = selection, let c = IU.crop(full, to: sel.bounds.integral) { img = c }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        if let png = IU.png(img) { pb.setData(png, forType: .png) }
+        pb.writeObjects([NSImage(cgImage: img, size: .zero)])
+        NSWorkspace.shared.open(app.url)
+    }
+
+    // MARK: ChatGPT
+
+    func aiGenerate(prompt: String, size: String, quality: String, transparent: Bool) {
+        let p = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !p.isEmpty else { alert("Scrivi cosa vuoi generare."); return }
+        busy = "ChatGPT sta creando l'immagine…"
+        Task {
+            defer { busy = nil }
+            do {
+                let img = try await OpenAIClient.generate(prompt: p, size: size, quality: quality, transparent: transparent)
+                if isEmpty {
+                    loadImageDocument(img, name: "Immagine AI")
+                } else {
+                    checkpoint("Genera immagine AI")
+                    addImageLayer(img, name: "AI · " + String(p.prefix(24)), fitToCanvas: true)
+                }
+            } catch {
+                alert(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Riempimento generativo: l'area selezionata viene ridisegnata da ChatGPT su un nuovo livello con maschera.
+    func aiGenerativeFill(prompt: String) {
+        guard let sel = selection else { alert("Crea prima una selezione (rettangolo, lazo o soggetto)."); return }
+        guard let full = flattenedImage() else { return }
+        let b = sel.bounds
+        let pad = max(max(b.width, b.height) * 0.35, 48)
+        let region = b.insetBy(dx: -pad, dy: -pad).intersection(canvasRect).integral
+        guard region.width >= 8, region.height >= 8 else { return }
+        let api = Self.apiSize(for: region.size)
+        guard let regionImg = IU.crop(full, to: region).flatMap({ IU.resampleCG($0, width: api.width, height: api.height) }),
+              let regionMask = IU.crop(sel.mask, to: region).flatMap({ IU.resampleMask($0, width: api.width, height: api.height) }),
+              let apiMask = IU.openAIEditMask(from: regionMask) else {
+            alert("Impossibile preparare la selezione per l'AI.")
+            return
+        }
+        let user = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalPrompt = user.isEmpty
+            ? "Rimuovi completamente ciò che si trova nell'area da modificare e ricostruisci lo sfondo in modo naturale, coerente con il resto dell'immagine (stessa luce, prospettiva, colori e grana). Non modificare nulla fuori da quell'area."
+            : "Nell'area da modificare inserisci: \(user). Integra il risultato in modo realistico con luce, prospettiva, colori e grana del resto dell'immagine. Non modificare nulla fuori da quell'area."
+        let selMask = sel.mask
+        busy = user.isEmpty ? "ChatGPT sta rimuovendo l'oggetto…" : "ChatGPT sta riempiendo la selezione…"
+        Task {
+            defer { busy = nil }
+            do {
+                let out = try await OpenAIClient.edit(image: regionImg, mask: apiMask, prompt: finalPrompt,
+                                                      size: api.label, quality: "high")
+                guard let back = IU.resampleLanczos(out, width: Int(region.width), height: Int(region.height)) else { return }
+                checkpoint("Riempimento generativo")
+                var layer = Layer(name: user.isEmpty ? "Rimozione AI" : "AI · " + String(user.prefix(24)),
+                                  image: back, offset: region.origin)
+                layer.mask = IU.feather(selMask, radius: 1.5) ?? selMask
+                addLayer(layer)
+            } catch {
+                alert(error.localizedDescription)
+            }
+        }
+    }
+
+    func upscale(factor: Double, method: UpscaleMethod) {
+        guard !isEmpty else { return }
+        let newW = Int((canvasSize.width * factor).rounded())
+        let newH = Int((canvasSize.height * factor).rounded())
+        guard newW <= 30000, newH <= 30000 else { alert("Il risultato sarebbe troppo grande (massimo 30.000 px per lato)."); return }
+
+        switch method {
+        case .classic:
+            resizeImage(width: newW, height: newH, dpi: dpi)
+        case .ai:
+            guard let full = flattenedImage() else { return }
+            let api = Self.apiSize(for: canvasSize)
+            guard let input = IU.resampleCG(full, width: api.width, height: api.height) else { return }
+            let prompt = """
+            Ricrea questa stessa immagine ad alta definizione: identica composizione, soggetti, colori e proporzioni. \
+            Aumenta solo nitidezza e dettaglio fine (texture, capelli, tessuti, bordi), elimina rumore e artefatti \
+            di compressione. Non aggiungere, togliere o spostare nulla.
+            """
+            busy = "ChatGPT sta migliorando i dettagli…"
+            Task {
+                defer { busy = nil }
+                do {
+                    let out = try await OpenAIClient.edit(image: input, mask: nil, prompt: prompt, size: api.label, quality: "high")
+                    guard let big = IU.resampleLanczos(out, width: newW, height: newH) else { return }
+                    resizeImage(width: newW, height: newH, dpi: dpi)
+                    checkpoint("Upscaling AI")
+                    var l = Layer(name: "Upscaling AI", image: big)
+                    l.offset = .zero
+                    layers.append(l)
+                    activeLayerID = l.id
+                } catch {
+                    alert(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    // MARK: Claude
+
+    func claudeImprovePrompt(_ text: String, forFill: Bool) async -> String? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { alert("Scrivi prima un'idea, anche breve."); return nil }
+        busy = "Claude sta migliorando il prompt…"
+        defer { busy = nil }
+        do {
+            return try await ClaudeClient.improvePrompt(t, forFill: forFill)
+        } catch {
+            alert(error.localizedDescription)
+            return nil
+        }
+    }
+
+    func claudeAnalyze() {
+        guard let img = flattenedImage() else { return }
+        busy = "Claude sta analizzando l'immagine…"
+        Task {
+            defer { busy = nil }
+            do {
+                claudeOutput = try await ClaudeClient.analyze(img)
+                sideTab = .ai
+            } catch {
+                alert(error.localizedDescription)
+            }
+        }
+    }
+
+    func claudeAutoAdjust() {
+        guard let l = requireActive() else { return }
+        var tmp = l
+        tmp.adjust = AdjustmentSettings()
+        tmp.effects = LayerEffects()
+        let rect = l.frame.intersection(canvasRect)
+        guard rect.width >= 1, let img = IU.render(Compositor.rendered(tmp, includeOpacity: false), rect: rect) else { return }
+        let id = l.id
+        busy = "Claude sta regolando la foto…"
+        Task {
+            defer { busy = nil }
+            do {
+                let current = layers.first { $0.id == id }?.adjust ?? AdjustmentSettings()
+                let s = try await ClaudeClient.autoAdjust(img, current: current)
+                checkpoint("Auto-regolazione Claude")
+                update(id) { $0.adjust = s }
+                sideTab = .adjust
+            } catch {
+                alert(error.localizedDescription)
+            }
+        }
+    }
+}
