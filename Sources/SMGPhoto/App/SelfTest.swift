@@ -209,6 +209,13 @@ enum SelfTest {
             check(abs((doc.activeShape?.rotation ?? 0) - 0.5) < 0.01 && doc.activeLayer?.kind == .shape, "forma ruotata resta vettoriale")
         }
 
+        // Spostamento con anteprima (strumento Sposta) anche per le forme
+        if let id = doc.activeLayerID, let x0 = doc.activeShape?.x {
+            doc.setMovePreview([id: CGPoint(x: 15, y: -10)])
+            doc.commitMovePreview()
+            check(abs((doc.activeShape?.x ?? 0) - (x0 + 15)) < 0.5 && doc.movePreview.isEmpty, "sposta forma (resta al suo posto)")
+        }
+
         // Salva e riapri .smgphoto
         let file = tmp.appendingPathComponent("prova.smgphoto")
         do {

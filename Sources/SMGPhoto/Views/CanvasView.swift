@@ -21,6 +21,7 @@ final class StrokeSession {
     let radius: CGFloat
     private let gradient: CGGradient?
     private var last: CGPoint?
+    private var dirty: CGRect = .null
 
     init?(canvas: CGSize, size: Double, hardness: Double, color: RGBAColor) {
         guard let c = IU.rgbaContext(width: Int(canvas.width), height: Int(canvas.height)) else { return nil }
@@ -38,6 +39,7 @@ final class StrokeSession {
     }
 
     func dab(at p: CGPoint) {
+        dirty = dirty.union(CGRect(x: p.x - radius - 2, y: p.y - radius - 2, width: radius * 2 + 4, height: radius * 2 + 4))
         if let g = gradient {
             ctx.drawRadialGradient(g, startCenter: p, startRadius: 0, endCenter: p, endRadius: radius, options: [])
         } else {
@@ -61,11 +63,18 @@ final class StrokeSession {
     func image() -> CGImage? { ctx.makeImage() }
 
     /// Vista diretta sulla memoria del tratto (senza copiarla a ogni movimento del mouse).
+    /// Solo la zona già dipinta: alla scheda grafica arriva molto meno dati a ogni movimento.
     func ciImage() -> CIImage {
-        guard let data = ctx.data else { return ctx.makeImage().map { CIImage(cgImage: $0) } ?? CIImage.empty() }
-        let d = Data(bytesNoCopy: data, count: ctx.bytesPerRow * ctx.height, deallocator: .none)
-        return CIImage(bitmapData: d, bytesPerRow: ctx.bytesPerRow,
-                       size: CGSize(width: ctx.width, height: ctx.height), format: .RGBA8, colorSpace: IU.sRGB)
+        let full = CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height)
+        let r = dirty.intersection(full).integral
+        guard let data = ctx.data, !r.isNull, r.width >= 1, r.height >= 1 else { return CIImage.empty() }
+        let bpr = ctx.bytesPerRow
+        let topRow = ctx.height - Int(r.maxY)
+        let start = topRow * bpr + Int(r.minX) * 4
+        let count = (Int(r.height) - 1) * bpr + Int(r.width) * 4
+        let d = Data(bytesNoCopy: data.advanced(by: start), count: count, deallocator: .none)
+        return CIImage(bitmapData: d, bytesPerRow: bpr, size: r.size, format: .RGBA8, colorSpace: IU.sRGB)
+            .transformed(by: CGAffineTransform(translationX: r.minX, y: r.minY))
     }
 }
 
@@ -255,6 +264,7 @@ final class CanvasNSView: NSView {
 
     private struct DisplayKey: Equatable {
         var version: Int
+        var lod: Bool
         var zoom: CGFloat
         var origin: CGPoint
         var visible: CGRect
@@ -268,13 +278,16 @@ final class CanvasNSView: NSView {
         let vis = docRect.intersection(bounds).integral
         guard vis.width >= 1, vis.height >= 1 else { return nil }
         let backing = window?.backingScaleFactor ?? 2
-        let key = DisplayKey(version: doc.contentVersion, zoom: zoom, origin: origin, visible: vis, backing: backing)
+        let lod = doc.isInteracting
+        let key = DisplayKey(version: doc.contentVersion, lod: lod, zoom: zoom, origin: origin, visible: vis, backing: backing)
         if let c = displayCache, c.key == key { return (c.image, vis) }
 
         let p = zoom * backing                      // pixel dello schermo per pixel del documento
         var level = 0
         var s: CGFloat = 1
         while s / 2 >= p && level < 6 { s /= 2; level += 1 }
+        // Durante i trascinamenti: anteprima a metà risoluzione (torna nitida al rilascio).
+        if lod && level < 6 && max(doc.canvasSize.width, doc.canvasSize.height) * s > 1200 { s /= 2; level += 1 }
         var ci = doc.compositeCI(level: level)
         if zoom >= 2 { ci = ci.samplingNearest() }
         let docMinX = (vis.minX - origin.x) / zoom
@@ -553,9 +566,9 @@ final class CanvasNSView: NSView {
                 transformMouseDragged(dp: dp, event: e)
             } else if movingLayerID != nil {
                 let dx = (dp.x - dragStartDoc.x).rounded(), dy = (dp.y - dragStartDoc.y).rounded()
-                for (id, start) in moveStarts {
-                    doc.update(id) { $0.offset = CGPoint(x: start.x + dx, y: start.y + dy) }
-                }
+                var d: [UUID: CGPoint] = [:]
+                for id in moveStarts.keys { d[id] = CGPoint(x: dx, y: dy) }
+                doc.setMovePreview(d)
             }
         case .lasso:
             lassoPoints.append(dp)
@@ -617,6 +630,7 @@ final class CanvasNSView: NSView {
             }
             lassoPoints = []
         case .move:
+            if movingLayerID != nil { doc.commitMovePreview() }
             if tsession != nil {
                 tsession?.drag = .none
                 if let q = tsession?.quad { tsession?.startQuad = q }
@@ -943,7 +957,10 @@ extension CanvasNSView {
     fileprivate var visibleCage: (quad: Quad, id: UUID, source: CGRect)? {
         if let t = tsession { return (t.quad, t.id, t.source) }
         guard doc.tool == .move, let l = doc.activeLayer, !l.locked else { return nil }
-        if l.kind == .shape, let s = l.shape { return (ShapeRenderer.quad(s), l.id, s.rect) }
+        if l.kind == .shape, let s = l.shape {
+            let d = doc.movePreview[l.id] ?? .zero
+            return (ShapeRenderer.quad(s).applying(CGAffineTransform(translationX: d.x, y: d.y)), l.id, s.rect)
+        }
         guard let b = doc.contentBounds(l) else { return nil }
         return (Quad(rect: b), l.id, b)
     }
@@ -1053,6 +1070,7 @@ extension CanvasNSView {
 
     fileprivate func transformMouseDragged(dp: CGPoint, event e: NSEvent) {
         guard var t = tsession else { return }
+        doc.isInteracting = true
         let q0 = t.startQuad
         let dx = dp.x - dragStartDoc.x, dy = dp.y - dragStartDoc.y
         let shift = e.modifierFlags.contains(.shift)
@@ -1164,7 +1182,7 @@ extension CanvasNSView {
         guard !ids.isEmpty else { return }
         doc.checkpoint("Sposta", coalesce: "nudge")
         for id in ids where doc.layers.first(where: { $0.id == id })?.locked == false {
-            doc.update(id) { $0.offset = CGPoint(x: $0.offset.x + dx, y: $0.offset.y + dy) }
+            doc.moveLayer(id, dx: dx, dy: dy)
         }
     }
 }

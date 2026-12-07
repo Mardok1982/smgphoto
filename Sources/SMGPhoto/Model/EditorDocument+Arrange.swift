@@ -100,7 +100,8 @@ extension EditorDocument {
     /// Rettangolo dei pixel visibili di un livello (coordinate del documento).
     func contentBounds(_ l: Layer) -> CGRect? {
         guard let r = IU.alphaBounds(l.image) else { return nil }
-        return r.offsetBy(dx: l.offset.x, dy: l.offset.y)
+        let d = movePreview[l.id] ?? .zero
+        return r.offsetBy(dx: l.offset.x + d.x, dy: l.offset.y + d.y)
     }
 
     // MARK: Allinea e distribuisci
@@ -135,7 +136,7 @@ extension EditorDocument {
             case .vCenter: dy = ref.midY - b.midY
             case .bottom: dy = ref.minY - b.minY
             }
-            update(id) { $0.offset = CGPoint(x: ($0.offset.x + dx).rounded(), y: ($0.offset.y + dy).rounded()) }
+            moveLayer(id, dx: dx, dy: dy)
         }
     }
 
@@ -154,9 +155,7 @@ extension EditorDocument {
         for (i, (id, b)) in sorted.enumerated() {
             let target = first + step * CGFloat(i)
             let d = target - (horizontal ? b.midX : b.midY)
-            update(id) {
-                if horizontal { $0.offset.x = ($0.offset.x + d).rounded() } else { $0.offset.y = ($0.offset.y + d).rounded() }
-            }
+            moveLayer(id, dx: horizontal ? d : 0, dy: horizontal ? 0 : d)
         }
     }
 
@@ -192,7 +191,7 @@ extension EditorDocument {
         let d = CGPoint(x: quad.bl.x - source.minX, y: quad.bl.y - source.minY)
         if quad == Quad(rect: source.offsetBy(dx: d.x, dy: d.y)) {
             checkpoint("Sposta")
-            update(id) { $0.offset = CGPoint(x: ($0.offset.x + d.x).rounded(), y: ($0.offset.y + d.y).rounded()) }
+            moveLayer(id, dx: d.x, dy: d.y)
             return
         }
         let ci = transformedContent(l, source: source, quad: quad)

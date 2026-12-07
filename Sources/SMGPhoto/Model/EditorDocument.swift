@@ -55,6 +55,8 @@ final class EditorDocument: ObservableObject, Identifiable {
     @Published var transformMode: TransformMode = .free
     @Published var alignTarget: AlignTarget = .canvas
     var isInteracting = false
+    /// Spostamenti in corso (strumento Sposta), applicati solo al rilascio del mouse.
+    private(set) var movePreview: [UUID: CGPoint] = [:] { didSet { contentChanged() } }
     /// Livello di testo in modifica sulla tela (nascosto nel disegno: lo mostra il campo di testo).
     var editingTextLayerID: UUID? { didSet { contentChanged() } }
     var awaitingWebImage = false
@@ -91,7 +93,16 @@ final class EditorDocument: ObservableObject, Identifiable {
             overrides[o.id] = level == 0 ? o.image : o.image.transformed(by: CGAffineTransform(scaleX: k, y: k))
         }
         if let tid = editingTextLayerID { overrides[tid] = CIImage.empty() }
-        return Compositor.composite(layers, canvas: canvasSize, overrides: overrides, level: level)
+        var list = layers
+        if !movePreview.isEmpty {
+            list = list.map { l in
+                guard let d = movePreview[l.id] else { return l }
+                var m = l
+                m.offset = CGPoint(x: l.offset.x + d.x, y: l.offset.y + d.y)
+                return m
+            }
+        }
+        return Compositor.composite(list, canvas: canvasSize, overrides: overrides, level: level)
     }
 
     /// Immagine finale del documento. In "preview" è ridotta per restare fluida durante i trascinamenti.
@@ -821,7 +832,27 @@ final class EditorDocument: ObservableObject, Identifiable {
 
     func nudgeActive(dx: CGFloat, dy: CGFloat) {
         guard let l = activeLayer, !l.locked else { return }
-        editActive("Sposta", coalesce: "nudge") { $0.offset = CGPoint(x: $0.offset.x + dx, y: $0.offset.y + dy) }
+        checkpoint("Sposta", coalesce: "nudge")
+        moveLayer(l.id, dx: dx, dy: dy)
+    }
+
+    /// Sposta un livello (per le forme aggiorna anche la geometria vettoriale).
+    func moveLayer(_ id: UUID, dx: CGFloat, dy: CGFloat) {
+        let rx = dx.rounded(), ry = dy.rounded()
+        guard rx != 0 || ry != 0 else { return }
+        update(id) {
+            $0.offset = CGPoint(x: $0.offset.x + rx, y: $0.offset.y + ry)
+            if var s = $0.shape { s.x += Double(rx); s.y += Double(ry); $0.shape = s }
+        }
+    }
+
+    /// Anteprima di spostamento durante il trascinamento (non aggiorna l'interfaccia, solo il disegno).
+    func setMovePreview(_ deltas: [UUID: CGPoint]) { movePreview = deltas }
+
+    func commitMovePreview() {
+        let d = movePreview
+        movePreview = [:]
+        for (id, delta) in d { moveLayer(id, dx: delta.x, dy: delta.y) }
     }
 
     // MARK: Appunti
