@@ -27,7 +27,7 @@ struct OptionsBar: View {
             compactSlider("Opacità", $doc.brushOpacity, 0.01...1, format: "%.0f%%", scale: 100)
             Text("[ ] cambia dimensione").font(.caption).foregroundStyle(.secondary)
 
-        case .marquee, .ellipse, .lasso, .subject:
+        case .marquee, .ellipse, .lasso, .polyLasso, .subject:
             Picker("", selection: $doc.selectionMode) {
                 ForEach(SelectionMode.allCases) { m in
                     Image(systemName: m.icon).help(m.title).tag(m)
@@ -37,6 +37,9 @@ struct OptionsBar: View {
             .labelsHidden()
             .frame(width: 150)
             compactSlider("Sfumatura bordo", $doc.feather, 0...100, format: "%.0f px")
+            if doc.tool == .polyLasso {
+                Text("Clic per i punti · doppio clic, Invio o clic sul primo punto per chiudere · Canc toglie l'ultimo").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
             if doc.tool == .subject {
                 Button("Seleziona soggetto") { doc.selectSubject(at: nil) }
                 Text("oppure clic su un oggetto").font(.caption).foregroundStyle(.secondary)
@@ -69,6 +72,9 @@ struct OptionsBar: View {
 
         case .text:
             TextToolOptions(doc: doc)
+
+        case .shape:
+            ShapeToolOptions(doc: doc)
 
         case .crop:
             if doc.cropRect != nil {
@@ -191,5 +197,74 @@ struct AlignControls: View {
                 .help("Distribuisci in verticale (almeno 3 livelli)")
         }
         .buttonStyle(.borderless)
+    }
+}
+
+/// Opzioni delle forme: tipo, riempimento, bordo, angoli. Modifica la forma attiva, oppure la prossima da disegnare.
+struct ShapeToolOptions: View {
+    @ObservedObject var doc: EditorDocument
+
+    var body: some View {
+        let s = doc.activeShape ?? doc.shapeDraft
+        let editing = doc.activeShape != nil
+        HStack(spacing: 10) {
+            Picker("", selection: bind(s.kind) { $0.kind = $1 }) {
+                ForEach(ShapeKind.allCases) { k in Image(systemName: k.icon).help(k.title).tag(k) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 170)
+            .disabled(editing)
+
+            if s.kind != .line {
+                Toggle("Riemp.", isOn: bind(s.fillEnabled) { $0.fillEnabled = $1 }).toggleStyle(.checkbox)
+                ColorPicker("", selection: Binding(get: { s.fill.color }, set: { v in doc.updateShape { $0.fill = RGBAColor(color: v) } }))
+                    .labelsHidden()
+            }
+            Divider().frame(height: 18)
+            Toggle("Bordo", isOn: bind(s.strokeEnabled || s.kind == .line) { $0.strokeEnabled = $1 }).toggleStyle(.checkbox)
+            ColorPicker("", selection: Binding(get: { s.stroke.color }, set: { v in doc.updateShape { $0.stroke = RGBAColor(color: v) } }))
+                .labelsHidden()
+            HStack(spacing: 3) {
+                Slider(value: bind(s.strokeWidth) { $0.strokeWidth = $1 }, in: 0.5...200).frame(width: 80)
+                TextField("", value: bind(s.strokeWidth) { $0.strokeWidth = max(0.5, $1) }, format: .number.precision(.fractionLength(0...1)))
+                    .frame(width: 40)
+                Text("px").font(.caption)
+            }
+            if s.kind != .line {
+                Picker("", selection: bind(s.strokeAlign) { $0.strokeAlign = $1 }) {
+                    ForEach(StrokeAlign.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .frame(width: 92)
+            }
+            Toggle("Tratteggio", isOn: bind(s.dashed) { $0.dashed = $1 }).toggleStyle(.checkbox)
+
+            if s.kind.hasCorners {
+                Divider().frame(height: 18)
+                Image(systemName: "square.dashed").help("Raggio degli angoli")
+                TextField("", value: bind(s.radii.first ?? 0) { p, v in p.radii = [v, v, v, v].map { max(0, $0) } }, format: .number.precision(.fractionLength(0)))
+                    .frame(width: 40)
+                    .help("Raggio degli angoli (puoi anche trascinare i pallini sulla forma; ⌥ per un solo angolo)")
+                Picker("", selection: bind(s.cornerStyle) { $0.cornerStyle = $1 }) {
+                    ForEach(CornerStyle.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .frame(width: 150)
+            }
+            if s.kind == .polygon || s.kind == .star {
+                Stepper("Lati \(s.sides)", value: bind(s.sides) { $0.sides = max(3, min(64, $1)) }, in: 3...64)
+                    .font(.caption)
+            }
+            if s.kind == .star {
+                Slider(value: bind(s.starInset) { $0.starInset = $1 }, in: 0.1...0.9).frame(width: 60)
+                    .help("Profondità delle punte")
+            }
+        }
+        .controlSize(.small)
+    }
+
+    private func bind<T: Equatable>(_ value: T, _ set: @escaping (inout ShapeProps, T) -> Void) -> Binding<T> {
+        Binding(get: { value }, set: { v in doc.updateShape { set(&$0, v) } })
     }
 }

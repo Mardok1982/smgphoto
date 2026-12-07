@@ -171,7 +171,7 @@ extension TextProps {
 
 // MARK: - Livello
 
-enum LayerKind: String, Codable { case raster, text }
+enum LayerKind: String, Codable { case raster, text, shape }
 
 /// Coordinate del documento: pixel, origine in basso a sinistra (come Core Graphics).
 struct Layer: Identifiable {
@@ -189,6 +189,7 @@ struct Layer: Identifiable {
     var effects = LayerEffects()
     var kind: LayerKind = .raster
     var text: TextProps? = nil
+    var shape: ShapeProps? = nil
 
     var size: CGSize { CGSize(width: image.width, height: image.height) }
     var frame: CGRect { CGRect(origin: offset, size: size) }
@@ -226,9 +227,9 @@ enum SelectionMode: String, CaseIterable, Identifiable {
 // MARK: - Strumenti
 
 enum Tool: String, CaseIterable, Identifiable {
-    case move, marquee, ellipse, lasso, subject
+    case move, marquee, ellipse, lasso, polyLasso, subject
     case brush, eraser, gradient, fill
-    case eyedropper, text, crop
+    case shape, text, eyedropper, crop
     case hand, zoom
 
     var id: String { rawValue }
@@ -239,6 +240,8 @@ enum Tool: String, CaseIterable, Identifiable {
         case .marquee: "Selezione rettangolare"
         case .ellipse: "Selezione ellittica"
         case .lasso: "Lazo"
+        case .polyLasso: "Lazo poligonale"
+        case .shape: "Forme"
         case .subject: "Selezione soggetto (AI)"
         case .brush: "Pennello"
         case .eraser: "Gomma"
@@ -258,6 +261,8 @@ enum Tool: String, CaseIterable, Identifiable {
         case .marquee: "rectangle.dashed"
         case .ellipse: "circle.dashed"
         case .lasso: "lasso"
+        case .polyLasso: "point.3.connected.trianglepath.dotted"
+        case .shape: "square.on.circle"
         case .subject: "person.crop.rectangle"
         case .brush: "paintbrush.pointed"
         case .eraser: "eraser"
@@ -277,6 +282,8 @@ enum Tool: String, CaseIterable, Identifiable {
         case .marquee: "m"
         case .ellipse: "o"
         case .lasso: "l"
+        case .polyLasso: "y"
+        case .shape: "u"
         case .subject: "w"
         case .brush: "b"
         case .eraser: "e"
@@ -292,7 +299,7 @@ enum Tool: String, CaseIterable, Identifiable {
 
     /// Mette un divisore nella barra degli strumenti dopo questo strumento.
     var groupEnd: Bool { [.subject, .fill, .crop].contains(self) }
-    var isSelectionTool: Bool { [.marquee, .ellipse, .lasso, .subject].contains(self) }
+    var isSelectionTool: Bool { [.marquee, .ellipse, .lasso, .polyLasso, .subject].contains(self) }
     var usesBrush: Bool { self == .brush || self == .eraser }
 }
 

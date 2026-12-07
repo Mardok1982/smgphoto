@@ -112,6 +112,7 @@ struct LayersPanel: View {
             }
             Spacer(minLength: 0)
             if layer.kind == .text { Image(systemName: "textformat").foregroundStyle(.secondary) }
+            if layer.kind == .shape { Image(systemName: layer.shape?.kind.icon ?? "square.on.circle").foregroundStyle(.secondary) }
             Button { doc.toggleLock(layer.id) } label: {
                 Image(systemName: layer.locked ? "lock.fill" : "lock.open")
                     .foregroundStyle(layer.locked ? .primary : .tertiary)
@@ -143,7 +144,7 @@ struct LayersPanel: View {
                 Button("Applica maschera") { doc.activeLayerID = layer.id; doc.applyMask() }
                 Button("Elimina maschera") { doc.activeLayerID = layer.id; doc.deleteMask() }
             }
-            if layer.kind == .text {
+            if layer.kind != .raster {
                 Button("Rasterizza") { doc.activeLayerID = layer.id; doc.rasterizeText() }
             }
             Divider()

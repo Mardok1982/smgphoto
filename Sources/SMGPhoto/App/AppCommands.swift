@@ -124,7 +124,7 @@ struct AppCommands: Commands {
             Button("Applica maschera") { doc?.applyMask() }
             Button("Elimina maschera") { doc?.deleteMask() }
             Divider()
-            Button("Rasterizza livello di testo") { doc?.rasterizeText() }
+            Button("Rasterizza (testo o forma)") { doc?.rasterizeText() }
             Button("Applica regolazioni ed effetti ai pixel") { doc?.bakeAdjustments() }
         }
 

@@ -42,6 +42,7 @@ enum SMGPhotoFile {
         var maskEnabled: Bool
         var kind: LayerKind
         var text: TextProps?
+        var shape: ShapeProps?
         var adjust: AdjustmentSettings
         var effects: LayerEffects
         var image: BlobRef
@@ -83,7 +84,7 @@ enum SMGPhotoFile {
             if let m = l.mask, let mp = IU.png(m) { maskRef = add(mp) }
             records.append(LayerRecord(id: l.id.uuidString, name: l.name, x: l.offset.x, y: l.offset.y,
                                        opacity: l.opacity, blend: l.blendMode, visible: l.visible, locked: l.locked,
-                                       maskEnabled: l.maskEnabled, kind: l.kind, text: l.text, adjust: l.adjust,
+                                       maskEnabled: l.maskEnabled, kind: l.kind, text: l.text, shape: l.shape, adjust: l.adjust,
                                        effects: l.effects, image: imageRef, mask: maskRef))
         }
         var previewRef: BlobRef?
@@ -133,6 +134,7 @@ enum SMGPhotoFile {
             l.maskEnabled = rec.maskEnabled
             l.kind = rec.kind
             l.text = rec.text
+            l.shape = rec.shape
             l.adjust = rec.adjust
             l.effects = rec.effects
             if let mr = rec.mask, let md = blob(mr) { l.mask = IU.loadMask(data: md) }

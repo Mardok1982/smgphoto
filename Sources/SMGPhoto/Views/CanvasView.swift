@@ -101,9 +101,15 @@ final class CanvasNSView: NSView {
         var quad: Quad
         var startQuad: Quad
         var drag: TDrag = .none
+        var isShape = false
     }
     fileprivate var tsession: TSession?
     private var moveStarts: [UUID: CGPoint] = [:]
+
+    // Lazo poligonale e forme
+    private var polyPoints: [CGPoint] = []
+    private var polyMode: SelectionMode = .replace
+    private var cornerDrag: (id: UUID, index: Int, alone: Bool)?
 
     // Testo sulla tela
     private enum TextDrag { case none, create, resize(handle: Int, start: CGRect, id: UUID) }
@@ -313,6 +319,10 @@ final class CanvasNSView: NSView {
             switch tool {
             case .marquee: dashed(ctx, CGPath(rect: r, transform: nil))
             case .ellipse: dashed(ctx, CGPath(ellipseIn: r, transform: nil))
+            case .shape where cornerDrag == nil:
+                let s = draftShape(from: dragStartDoc, to: dragCurrentDoc, flags: NSEvent.modifierFlags)
+                var t = viewTransform
+                if let p = ShapeRenderer.docPath(s).copy(using: &t) { dashed(ctx, p) }
             case .lasso where lassoPoints.count > 1:
                 let p = CGMutablePath()
                 p.addLines(between: lassoPoints.map { docToView($0) })
@@ -369,6 +379,29 @@ final class CanvasNSView: NSView {
             ctx.restoreGState()
         }
 
+        if tool == .polyLasso, !polyPoints.isEmpty {
+            let p = CGMutablePath()
+            p.addLines(between: polyPoints.map { docToView($0) } + (mouseDoc.map { [docToView($0)] } ?? []))
+            dashed(ctx, p)
+            let f = docToView(polyPoints[0])
+            ctx.saveGState()
+            ctx.setFillColor(CGColor.white); ctx.setStrokeColor(CGColor.black)
+            ctx.fillEllipse(in: CGRect(x: f.x - 4, y: f.y - 4, width: 8, height: 8))
+            ctx.strokeEllipse(in: CGRect(x: f.x - 4, y: f.y - 4, width: 8, height: 8))
+            ctx.restoreGState()
+        }
+
+        for w in cornerWidgets() {
+            let c = docToView(w.pos)
+            let r = CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)
+            ctx.saveGState()
+            ctx.setFillColor(CGColor.white); ctx.fillEllipse(in: r)
+            ctx.setStrokeColor(NSColor.controlAccentColor.cgColor); ctx.setLineWidth(1.5); ctx.strokeEllipse(in: r)
+            ctx.setFillColor(NSColor.controlAccentColor.cgColor)
+            ctx.fillEllipse(in: CGRect(x: c.x - 1.5, y: c.y - 1.5, width: 3, height: 3))
+            ctx.restoreGState()
+        }
+
         if tool.usesBrush, let m = mouseDoc, !panning {
             let c = docToView(m)
             let r = CGFloat(doc.brushSize) / 2 * zoom
@@ -409,7 +442,7 @@ final class CanvasNSView: NSView {
         let dp = viewToDoc(loc(e))
         mouseDoc = dp
         doc.status.cursor = dp
-        if doc.tool.usesBrush { needsDisplay = true }
+        if doc.tool.usesBrush || (doc.tool == .polyLasso && !polyPoints.isEmpty) { needsDisplay = true }
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -466,6 +499,15 @@ final class CanvasNSView: NSView {
             doc.isInteracting = true
         case .lasso:
             lassoPoints = [dp]
+        case .polyLasso:
+            isDragging = false
+            polyClick(vp: vp, dp: dp, event: e)
+        case .shape:
+            if let w = cornerWidgets().first(where: { hypot(docToView($0.pos).x - vp.x, docToView($0.pos).y - vp.y) <= 7 }),
+               let id = doc.activeLayerID {
+                doc.checkpoint("Angoli arrotondati")
+                cornerDrag = (id, w.i, e.modifierFlags.contains(.option))
+            }
         case .subject:
             doc.selectSubject(at: dp, mode: dragMode)
             isDragging = false
@@ -517,6 +559,8 @@ final class CanvasNSView: NSView {
             }
         case .lasso:
             lassoPoints.append(dp)
+        case .shape:
+            if cornerDrag != nil { dragCorner(to: dp) }
         case .brush, .eraser:
             stroke?.line(to: dp)
             pushStroke()
@@ -555,6 +599,12 @@ final class CanvasNSView: NSView {
             } else {
                 let path = doc.tool == .marquee ? CGPath(rect: r, transform: nil) : CGPath(ellipseIn: r, transform: nil)
                 doc.selectPath(path, mode: dragMode)
+            }
+        case .shape:
+            if cornerDrag != nil {
+                cornerDrag = nil
+            } else {
+                finishShape(from: a, to: b, event: e)
             }
         case .lasso:
             if lassoPoints.count > 2 {
@@ -633,14 +683,17 @@ final class CanvasNSView: NSView {
         let step: CGFloat = e.modifierFlags.contains(.shift) ? 10 : 1
         switch e.keyCode {
         case 36, 76: // invio
+            if !polyPoints.isEmpty { finishPoly(); return }
             if tsession != nil { commitTransform() }
             if doc.tool == .crop { doc.applyCrop() }
         case 53: // esc
+            polyPoints = []
             if tsession != nil { cancelTransform() }
             doc.cropRect = nil
             lassoPoints = []
             needsDisplay = true
         case 51, 117: // canc
+            if !polyPoints.isEmpty { polyPoints.removeLast(); needsDisplay = true; return }
             doc.clearSelectionContent()
         case 123: nudge(-step, 0)
         case 124: nudge(step, 0)
@@ -889,7 +942,9 @@ extension CanvasNSView {
     /// Gabbia mostrata con lo strumento Sposta: quella della sessione o i limiti del livello attivo.
     fileprivate var visibleCage: (quad: Quad, id: UUID, source: CGRect)? {
         if let t = tsession { return (t.quad, t.id, t.source) }
-        guard doc.tool == .move, let l = doc.activeLayer, !l.locked, let b = doc.contentBounds(l) else { return nil }
+        guard doc.tool == .move, let l = doc.activeLayer, !l.locked else { return nil }
+        if l.kind == .shape, let s = l.shape { return (ShapeRenderer.quad(s), l.id, s.rect) }
+        guard let b = doc.contentBounds(l) else { return nil }
         return (Quad(rect: b), l.id, b)
     }
 
@@ -950,10 +1005,20 @@ extension CanvasNSView {
 
     func beginTransform(handle: Int?, at dp: CGPoint?, rotate: Bool = false) {
         if tsession == nil {
-            guard let l = doc.requireActive() else { doc.transformActive = false; return }
-            guard let b = doc.contentBounds(l) else { doc.alert("Il livello è vuoto."); doc.transformActive = false; return }
+            guard var l = doc.requireActive() else { doc.transformActive = false; return }
             if doc.tool != .move { doc.tool = .move }
-            tsession = TSession(id: l.id, source: b, quad: Quad(rect: b), startQuad: Quad(rect: b))
+            if l.kind == .shape, let s = l.shape, doc.transformMode == .free {
+                let q = ShapeRenderer.quad(s)
+                tsession = TSession(id: l.id, source: s.rect, quad: q, startQuad: q, isShape: true)
+            } else {
+                if l.kind == .shape {
+                    // Prospettiva e distorsione lavorano sui pixel.
+                    doc.rasterizeShape(l.id)
+                    if let r = doc.layers.first(where: { $0.id == l.id }) { l = r }
+                }
+                guard let b = doc.contentBounds(l) else { doc.alert("Il livello è vuoto."); doc.transformActive = false; return }
+                tsession = TSession(id: l.id, source: b, quad: Quad(rect: b), startQuad: Quad(rect: b))
+            }
             doc.transformActive = true
         }
         if let q = tsession?.quad { tsession?.startQuad = q }
@@ -992,7 +1057,7 @@ extension CanvasNSView {
         let dx = dp.x - dragStartDoc.x, dy = dp.y - dragStartDoc.y
         let shift = e.modifierFlags.contains(.shift)
         let alt = e.modifierFlags.contains(.option)
-        let mode: TransformMode = e.modifierFlags.contains(.command) ? .distort : doc.transformMode
+        let mode: TransformMode = t.isShape ? .free : (e.modifierFlags.contains(.command) ? .distort : doc.transformMode)
 
         switch t.drag {
         case .none:
@@ -1053,14 +1118,22 @@ extension CanvasNSView {
             }
         }
         tsession = t
-        doc.previewTransform(t.id, source: t.source, quad: t.quad)
+        if t.isShape {
+            doc.previewShapeTransform(t.id, quad: t.quad)
+        } else {
+            doc.previewTransform(t.id, source: t.source, quad: t.quad)
+        }
         needsDisplay = true
     }
 
     func commitTransform() {
         guard let t = tsession else { doc.transformActive = false; return }
         tsession = nil
-        doc.commitTransform(t.id, source: t.source, quad: t.quad)
+        if t.isShape {
+            doc.commitShapeTransform(t.id, quad: t.quad)
+        } else {
+            doc.commitTransform(t.id, source: t.source, quad: t.quad)
+        }
         needsDisplay = true
     }
 
@@ -1082,7 +1155,7 @@ extension CanvasNSView {
             t.quad = t.quad.applying(CGAffineTransform(translationX: dx, y: dy))
             t.startQuad = t.quad
             tsession = t
-            doc.previewTransform(t.id, source: t.source, quad: t.quad)
+            if t.isShape { doc.previewShapeTransform(t.id, quad: t.quad) } else { doc.previewTransform(t.id, source: t.source, quad: t.quad) }
             needsDisplay = true
             return
         }
@@ -1093,5 +1166,120 @@ extension CanvasNSView {
         for id in ids where doc.layers.first(where: { $0.id == id })?.locked == false {
             doc.update(id) { $0.offset = CGPoint(x: $0.offset.x + dx, y: $0.offset.y + dy) }
         }
+    }
+}
+
+// MARK: - Lazo poligonale, forme e angoli arrotondati
+
+extension CanvasNSView {
+
+    fileprivate func polyClick(vp: CGPoint, dp: CGPoint, event e: NSEvent) {
+        if polyPoints.isEmpty {
+            polyMode = modeFor(e)
+            polyPoints = [dp]
+        } else if e.clickCount >= 2 {
+            finishPoly()
+            return
+        } else if polyPoints.count >= 3, hypot(docToView(polyPoints[0]).x - vp.x, docToView(polyPoints[0]).y - vp.y) <= 8 {
+            finishPoly()
+            return
+        } else {
+            var p = dp
+            // Maiuscole: lati a 45°
+            if e.modifierFlags.contains(.shift), let last = polyPoints.last {
+                let a = (atan2(dp.y - last.y, dp.x - last.x) / (.pi / 4)).rounded() * (.pi / 4)
+                let d = hypot(dp.x - last.x, dp.y - last.y)
+                p = CGPoint(x: last.x + cos(a) * d, y: last.y + sin(a) * d)
+            }
+            polyPoints.append(p)
+        }
+        needsDisplay = true
+    }
+
+    fileprivate func finishPoly() {
+        defer { polyPoints = []; needsDisplay = true }
+        guard polyPoints.count >= 3 else { return }
+        let p = CGMutablePath()
+        p.addLines(between: polyPoints)
+        p.closeSubpath()
+        doc.selectPath(p, mode: polyMode)
+    }
+
+    /// Forma che si sta disegnando (⇧ proporzioni uguali / linee a 45°, ⌥ dal centro).
+    fileprivate func draftShape(from a: CGPoint, to b: CGPoint, flags: NSEvent.ModifierFlags) -> ShapeProps {
+        var s = doc.shapeDraft
+        s.rotation = 0
+        if s.kind == .line {
+            var e = b
+            if flags.contains(.shift) {
+                let ang = (atan2(b.y - a.y, b.x - a.x) / (.pi / 4)).rounded() * (.pi / 4)
+                let d = hypot(b.x - a.x, b.y - a.y)
+                e = CGPoint(x: a.x + cos(ang) * d, y: a.y + sin(ang) * d)
+            }
+            s.x = Double(a.x); s.y = Double(a.y); s.width = Double(e.x - a.x); s.height = Double(e.y - a.y)
+            s.strokeEnabled = true
+            return s
+        }
+        var dx = b.x - a.x, dy = b.y - a.y
+        if flags.contains(.shift) {
+            let m = max(abs(dx), abs(dy))
+            dx = dx < 0 ? -m : m; dy = dy < 0 ? -m : m
+        }
+        let r: CGRect = flags.contains(.option)
+            ? CGRect(x: a.x - abs(dx), y: a.y - abs(dy), width: abs(dx) * 2, height: abs(dy) * 2)
+            : CGRect(x: min(a.x, a.x + dx), y: min(a.y, a.y + dy), width: abs(dx), height: abs(dy))
+        s.x = Double(r.minX); s.y = Double(r.minY); s.width = Double(max(1, r.width)); s.height = Double(max(1, r.height))
+        return s
+    }
+
+    fileprivate func finishShape(from a: CGPoint, to b: CGPoint, event e: NSEvent) {
+        let s = draftShape(from: a, to: b, flags: e.modifierFlags)
+        guard abs(s.width) >= 3 || abs(s.height) >= 3 else { return }
+        if s.kind == .line {
+            doc.addShape(rect: .zero, lineFrom: CGPoint(x: s.x, y: s.y), to: CGPoint(x: s.x + s.width, y: s.y + s.height))
+        } else {
+            doc.addShape(rect: s.rect)
+        }
+    }
+
+    /// Pallini degli angoli "live" (come Illustrator) della forma attiva.
+    fileprivate func cornerWidgets() -> [(i: Int, v: CGPoint, b: CGPoint, sinHalf: CGFloat, pos: CGPoint)] {
+        guard doc.tool == .shape || doc.tool == .move, tsession == nil,
+              let l = doc.activeLayer, l.kind == .shape, !l.locked, let s = l.shape, s.kind.hasCorners,
+              min(abs(s.width), abs(s.height)) * Double(zoom) >= 36 else { return [] }
+        let t = ShapeRenderer.toDoc(s)
+        let verts = ShapeRenderer.localVertices(s).map { $0.applying(t) }
+        let n = verts.count
+        let minD = 16 / zoom
+        var out: [(Int, CGPoint, CGPoint, CGFloat, CGPoint)] = []
+        for i in 0..<n {
+            if s.kind == .star && i % 2 == 1 { continue }
+            let v = verts[i], p = verts[(i - 1 + n) % n], nx = verts[(i + 1) % n]
+            func norm(_ a: CGPoint) -> CGPoint { let l = max(hypot(a.x, a.y), 0.0001); return CGPoint(x: a.x / l, y: a.y / l) }
+            let u1 = norm(CGPoint(x: p.x - v.x, y: p.y - v.y)), u2 = norm(CGPoint(x: nx.x - v.x, y: nx.y - v.y))
+            let b = norm(CGPoint(x: u1.x + u2.x, y: u1.y + u2.y))
+            let theta = acos(max(-1, min(1, u1.x * u2.x + u1.y * u2.y)))
+            let sinHalf = max(0.05, sin(theta / 2))
+            let r = ShapeRenderer.radius(s, vertex: i)
+            let d = max(r / sinHalf, minD)
+            out.append((i, v, b, sinHalf, CGPoint(x: v.x + b.x * d, y: v.y + b.y * d)))
+        }
+        return out.map { (i: $0.0, v: $0.1, b: $0.2, sinHalf: $0.3, pos: $0.4) }
+    }
+
+    fileprivate func dragCorner(to dp: CGPoint) {
+        guard let cd = cornerDrag, let l = doc.layers.first(where: { $0.id == cd.id }), var s = l.shape,
+              let w = cornerWidgets().first(where: { $0.i == cd.index }) else { return }
+        let dist = (dp.x - w.v.x) * w.b.x + (dp.y - w.v.y) * w.b.y
+        let minD = 16 / zoom
+        var r = dist < minD * 0.8 ? 0 : Double(dist * w.sinHalf)
+        r = min(r, min(abs(s.width), abs(s.height)) / 2)
+        if s.kind == .rectangle && cd.alone {
+            s.radii[cd.index] = r
+        } else {
+            s.radii = [r, r, r, r]
+        }
+        doc.setShape(cd.id, s)
+        needsDisplay = true
     }
 }

@@ -30,6 +30,8 @@ final class EditorDocument: ObservableObject, Identifiable {
     @Published var selectionMode: SelectionMode = .replace
     @Published var feather: Double = 0
     @Published var cropRect: CGRect?
+    /// Impostazioni per la prossima forma disegnata.
+    @Published var shapeDraft = ShapeProps()
 
     // Interfaccia
     @Published var activeSheet: SheetKind?
@@ -255,8 +257,8 @@ final class EditorDocument: ObservableObject, Identifiable {
     func requireActive(raster: Bool = false) -> Layer? {
         guard let l = activeLayer else { alert("Seleziona prima un livello."); return nil }
         if l.locked { alert("Il livello «\(l.name)» è bloccato."); return nil }
-        if raster && l.kind == .text {
-            alert("«\(l.name)» è un livello di testo: rasterizzalo prima (Livello ▸ Rasterizza).")
+        if raster && l.kind != .raster {
+            alert("«\(l.name)» è un livello \(l.kind == .text ? "di testo" : "forma"): rasterizzalo prima (Livello ▸ Rasterizza).")
             return nil
         }
         return l
@@ -373,8 +375,8 @@ final class EditorDocument: ObservableObject, Identifiable {
     }
 
     func rasterizeText() {
-        guard let l = activeLayer, l.kind == .text else { return }
-        editActive("Rasterizza") { $0.kind = .raster; $0.text = nil }
+        guard let l = activeLayer, l.kind != .raster else { return }
+        editActive("Rasterizza") { $0.kind = .raster; $0.text = nil; $0.shape = nil }
     }
 
     /// Applica ai pixel le regolazioni e gli effetti del livello attivo.
@@ -393,6 +395,7 @@ final class EditorDocument: ObservableObject, Identifiable {
             $0.effects = LayerEffects()
             $0.kind = .raster
             $0.text = nil
+            $0.shape = nil
         }
     }
 
@@ -715,6 +718,17 @@ final class EditorDocument: ObservableObject, Identifiable {
                 t.fontSize *= Double(sy)
                 l.text = t
                 l.image = TextRenderer.render(t)
+            } else if l.kind == .shape, var sh = l.shape {
+                sh.x *= Double(sx); sh.width *= Double(sx)
+                sh.y *= Double(sy); sh.height *= Double(sy)
+                sh.strokeWidth *= Double(sy)
+                sh.radii = sh.radii.map { $0 * Double(sy) }
+                l.shape = sh
+                let r = ShapeRenderer.render(sh)
+                l.image = r.image
+                if let m = l.mask { l.mask = IU.resampleMask(m, width: width, height: height) }
+                l.offset = r.origin
+                return l
             } else {
                 let w = max(1, Int((CGFloat(l.image.width) * sx).rounded()))
                 let h = max(1, Int((CGFloat(l.image.height) * sy).rounded()))
@@ -775,6 +789,7 @@ final class EditorDocument: ObservableObject, Identifiable {
             }
             l.kind = .raster
             l.text = nil
+            l.shape = nil
             if let m = l.mask {
                 l.mask = IU.renderMask(IU.maskCI(m).transformed(by: t), rect: newRect)
             }
@@ -800,6 +815,7 @@ final class EditorDocument: ObservableObject, Identifiable {
             $0.offset = r.origin
             $0.kind = .raster
             $0.text = nil
+            $0.shape = nil
         }
     }
 

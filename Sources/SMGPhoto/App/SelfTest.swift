@@ -46,6 +46,34 @@ enum SelfTest {
             d.updateText { $0.text = a.title.uppercased() + "\n" + lorem; $0.align = a; $0.fontSize = 20; $0.bold = false; $0.color = .black }
         }
         if let img = d.flattenedImage() { save(img, "11-testo-allineamenti", dir) }
+
+        // Forme: tipi, stili degli angoli, bordi
+        let f = EditorDocument()
+        f.newDocument(width: 900, height: 420, dpi: 72, background: RGBAColor(r: 0.95, g: 0.95, b: 0.97))
+        let specs: [(ShapeKind, CornerStyle, StrokeAlign, Double)] = [
+            (.rectangle, .round, .inside, 30), (.rectangle, .inverted, .center, 30), (.rectangle, .chamfer, .outside, 30),
+            (.ellipse, .round, .center, 0), (.polygon, .round, .inside, 18), (.star, .round, .center, 8),
+            (.rectangle, .round, .inside, 0), (.line, .round, .center, 0)
+        ]
+        for (i, sp) in specs.enumerated() {
+            let x = 30 + CGFloat(i % 4) * 215, y = 230 - CGFloat(i / 4) * 200
+            f.shapeDraft = ShapeProps()
+            f.shapeDraft.kind = sp.0
+            f.shapeDraft.cornerStyle = sp.1
+            f.shapeDraft.strokeAlign = sp.2
+            f.shapeDraft.strokeEnabled = true
+            f.shapeDraft.strokeWidth = 8
+            f.shapeDraft.stroke = RGBAColor(r: 0.1, g: 0.1, b: 0.2)
+            f.shapeDraft.fill = RGBAColor(r: 0.9, g: 0.3, b: 0.5)
+            f.shapeDraft.radii = [sp.3, sp.3, sp.3, sp.3]
+            f.shapeDraft.dashed = i == 6
+            if sp.0 == .line {
+                f.addShape(rect: .zero, lineFrom: CGPoint(x: x, y: y), to: CGPoint(x: x + 160, y: y + 150))
+            } else {
+                f.addShape(rect: CGRect(x: x, y: y, width: 160, height: 150))
+            }
+        }
+        if let img = f.flattenedImage() { save(img, "12-forme", dir) }
     }
 
     /// Salva il PNG e lo stampa anche nel registro (JPEG in base64, a pezzi) per poterlo vedere da remoto.
@@ -158,6 +186,29 @@ enum SelfTest {
             check((doc.activeLayer?.image.width ?? 0) > Int(b2.width), "rotazione 45°")
         }
 
+        // Forme vettoriali
+        var shapesOK = true
+        for k in ShapeKind.allCases {
+            for st in CornerStyle.allCases {
+                for al in StrokeAlign.allCases {
+                    var s = ShapeProps(); s.kind = k; s.x = 20; s.y = 20; s.width = 120; s.height = 80
+                    s.strokeEnabled = true; s.strokeWidth = 6; s.strokeAlign = al; s.cornerStyle = st; s.radii = [12, 12, 12, 12]
+                    let r = ShapeRenderer.render(s)
+                    if r.image.width < 100 { shapesOK = false }
+                }
+            }
+        }
+        check(shapesOK, "forme: 5 tipi × 3 stili angolo × 3 bordi")
+        doc.shapeDraft.kind = .rectangle
+        doc.addShape(rect: CGRect(x: 30, y: 30, width: 120, height: 60))
+        doc.updateShape { $0.radii = [20, 20, 20, 20]; $0.strokeEnabled = true; $0.strokeWidth = 5 }
+        check(doc.activeLayer?.kind == .shape && doc.activeShape?.radii.first == 20, "forma con angoli arrotondati")
+        if let id = doc.activeLayerID, let sh = doc.activeShape {
+            let q = ShapeRenderer.quad(sh).applying(CGAffineTransform(translationX: sh.center.x, y: sh.center.y).rotated(by: 0.5).translatedBy(x: -sh.center.x, y: -sh.center.y))
+            doc.commitShapeTransform(id, quad: q)
+            check(abs((doc.activeShape?.rotation ?? 0) - 0.5) < 0.01 && doc.activeLayer?.kind == .shape, "forma ruotata resta vettoriale")
+        }
+
         // Salva e riapri .smgphoto
         let file = tmp.appendingPathComponent("prova.smgphoto")
         do {
@@ -168,6 +219,7 @@ enum SelfTest {
             check(back.layers.count == doc.layers.count && back.canvasSize == doc.canvasSize, "formato .smgphoto: salva e riapri")
             check(back.layers.contains { $0.text?.text == "Ciao SMG" }, "formato .smgphoto: testo conservato")
             check(back.layers.contains { $0.mask != nil }, "formato .smgphoto: maschera conservata")
+            check(back.layers.contains { $0.shape?.radii.first == 20 }, "formato .smgphoto: forma conservata")
         } catch {
             check(false, "formato .smgphoto: \(error)")
         }
