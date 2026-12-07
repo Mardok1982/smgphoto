@@ -46,6 +46,8 @@ final class EditorDocument: ObservableObject, Identifiable {
     /// Anteprima del tratto di pennello in corso (sostituisce il contenuto del livello attivo).
     var strokeOverride: (id: UUID, image: CIImage)? { didSet { contentChanged() } }
     var isInteracting = false
+    var awaitingWebImage = false
+    var webImportChangeCount = 0
 
     private(set) var contentVersion = 0
     private var compositeCache: (version: Int, preview: Bool, image: CGImage)?

@@ -34,6 +34,9 @@ struct EditorWindow: View {
         }
         .onAppear { handleQueuedOpens() }
         .onReceive(DocumentStore.shared.openRequests) { _ in handleQueuedOpens() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            doc.checkWebImport()
+        }
         .preferredColorScheme(.dark)
     }
 

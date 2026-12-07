@@ -37,6 +37,45 @@ extension EditorDocument {
         NSWorkspace.shared.open(app.url)
     }
 
+    /// Apre ChatGPT nel browser con il prompt già scritto (usa l'abbonamento, nessun costo API).
+    /// Quando torni in SMGPhoto, l'immagine copiata da ChatGPT viene importata da sola come livello.
+    func generateOnWeb(prompt: String, size: String) {
+        let p = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !p.isEmpty else { alert("Scrivi cosa vuoi generare."); return }
+        let format: String
+        switch size {
+        case "1536x1024": format = "orizzontale (3:2)"
+        case "1024x1536": format = "verticale (2:3)"
+        default: format = "quadrato (1:1)"
+        }
+        let full = "Crea un'immagine in formato \(format): \(p)"
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(full, forType: .string)
+        webImportChangeCount = pb.changeCount
+        awaitingWebImage = true
+        var comps = URLComponents(string: "https://chatgpt.com/")!
+        comps.queryItems = [URLQueryItem(name: "q", value: full)]
+        NSWorkspace.shared.open(comps.url ?? ChatApp.chatGPT.url)
+    }
+
+    /// Chiamata quando SMGPhoto torna in primo piano: se negli appunti c'è una nuova immagine, la importa.
+    func checkWebImport() {
+        guard awaitingWebImage else { return }
+        let pb = NSPasteboard.general
+        guard pb.changeCount != webImportChangeCount,
+              let ns = NSImage(pasteboard: pb),
+              let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let img = IU.normalize(cg) else { return }
+        awaitingWebImage = false
+        if isEmpty {
+            loadImageDocument(img, name: "Immagine ChatGPT")
+        } else {
+            checkpoint("Immagine da ChatGPT")
+            addImageLayer(img, name: "ChatGPT", fitToCanvas: true)
+        }
+    }
+
     // MARK: ChatGPT
 
     func aiGenerate(prompt: String, size: String, quality: String, transparent: Bool) {

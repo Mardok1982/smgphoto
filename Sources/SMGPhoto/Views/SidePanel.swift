@@ -267,7 +267,15 @@ struct AIPanel: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    Text("Il risultato arriva come nuovo livello.").font(.caption).foregroundStyle(.secondary)
+                    Divider()
+                    Button {
+                        doc.generateOnWeb(prompt: genPrompt, size: genSize)
+                    } label: {
+                        Label("Genera nel web con il tuo abbonamento", systemImage: "safari")
+                            .frame(maxWidth: .infinity)
+                    }
+                    Text("Gratis: si apre ChatGPT con il prompt già scritto. Quando l'immagine è pronta fai clic destro ▸ Copia immagine e torna qui: arriva da sola come nuovo livello. Il pulsante «Genera» invece usa le API (a pagamento).")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 .controlSize(.small)
             }
