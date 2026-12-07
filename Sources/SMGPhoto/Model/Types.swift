@@ -329,7 +329,7 @@ enum UpscaleMethod: String, CaseIterable, Identifiable {
     }
 }
 
-enum ViewCommand { case fit, actual, zoomIn, zoomOut }
+enum ViewCommand { case fit, actual, zoomIn, zoomOut, beginTransform, commitTransform, cancelTransform }
 
 /// Informazioni che cambiano spesso (cursore, zoom): separate dal documento
 /// per non ridisegnare tutta l'interfaccia a ogni movimento del mouse.

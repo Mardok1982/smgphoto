@@ -45,17 +45,26 @@ struct OptionsBar: View {
             Button("Deseleziona") { doc.deselect() }.disabled(doc.selection == nil)
 
         case .move:
-            if let l = doc.activeLayer {
-                Text("X \(Int(l.offset.x))   Y \(Int(doc.canvasSize.height - l.frame.maxY))")
-                    .monospacedDigit().font(.callout)
-                Button("Centra nel quadro") {
-                    doc.editActive("Centra") {
-                        $0.offset = CGPoint(x: ((doc.canvasSize.width - $0.size.width) / 2).rounded(),
-                                            y: ((doc.canvasSize.height - $0.size.height) / 2).rounded())
-                    }
+            if doc.transformActive {
+                Picker("", selection: $doc.transformMode) {
+                    ForEach(TransformMode.allCases) { Text($0.title).tag($0) }
                 }
-                Button("Trasforma…") { doc.activeSheet = .transform }
-                Text("Frecce: sposta di 1 px (⇧ 10 px)").font(.caption).foregroundStyle(.secondary)
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 240)
+                Button { doc.viewCommands.send(.commitTransform) } label: { Label("Applica", systemImage: "checkmark") }
+                    .keyboardShortcut(.defaultAction)
+                Button { doc.viewCommands.send(.cancelTransform) } label: { Label("Annulla", systemImage: "xmark") }
+                Text(doc.transformMode == .free
+                     ? "Angoli: scala proporzionale (⇧ libera, ⌥ dal centro) · fuori dagli angoli: ruota · ⌘ su un angolo: distorci"
+                     : "Trascina gli angoli · Invio applica, Esc annulla")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            } else {
+                AlignControls(doc: doc)
+                Divider().frame(height: 20)
+                Button("Trasforma (⌘T)") { doc.transformActive = true }
+                Button("Prospettiva") { doc.transformMode = .perspective; doc.transformActive = true }
+                Text("Trascina le maniglie per ingrandire o ruotare").font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
 
         case .text:
@@ -155,5 +164,32 @@ struct TextToolOptions: View {
 
     private func bind<T: Equatable>(_ value: T, _ set: @escaping (inout TextProps, T) -> Void) -> Binding<T> {
         Binding(get: { value }, set: { v in doc.updateText { set(&$0, v) } })
+    }
+}
+
+/// Pulsanti di allineamento e distribuzione (strumento Sposta).
+struct AlignControls: View {
+    @ObservedObject var doc: EditorDocument
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Picker("", selection: $doc.alignTarget) {
+                ForEach(AlignTarget.allCases) { Text($0.title).tag($0) }
+            }
+            .labelsHidden()
+            .frame(width: 140)
+            .help("Allinea rispetto a…")
+            ForEach(Array(AlignEdge.allCases.enumerated()), id: \.offset) { i, e in
+                Button { doc.align(e) } label: { Image(systemName: e.icon) }
+                    .help(e.title)
+                if i == 2 { Divider().frame(height: 16) }
+            }
+            Divider().frame(height: 16)
+            Button { doc.distribute(horizontal: true) } label: { Image(systemName: "distribute.horizontal.center") }
+                .help("Distribuisci in orizzontale (almeno 3 livelli)")
+            Button { doc.distribute(horizontal: false) } label: { Image(systemName: "distribute.vertical.center") }
+                .help("Distribuisci in verticale (almeno 3 livelli)")
+        }
+        .buttonStyle(.borderless)
     }
 }

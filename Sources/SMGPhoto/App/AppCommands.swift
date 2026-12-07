@@ -91,8 +91,24 @@ struct AppCommands: Commands {
             Button("Porta giù") { doc?.moveActiveLayer(up: false) }
                 .keyboardShortcut("[")
             Divider()
-            Button("Trasforma livello…") { doc?.activeSheet = .transform }
+            Button("Trasformazione libera") { doc?.tool = .move; doc?.transformMode = .free; doc?.transformActive = true }
                 .keyboardShortcut("t")
+            Button("Prospettiva") { doc?.tool = .move; doc?.transformMode = .perspective; doc?.transformActive = true }
+            Button("Distorci") { doc?.tool = .move; doc?.transformMode = .distort; doc?.transformActive = true }
+            Button("Trasforma con valori numerici…") { doc?.activeSheet = .transform }
+                .keyboardShortcut("t", modifiers: [.command, .option])
+            Menu("Allinea") {
+                Button("A sinistra") { doc?.align(.left) }
+                Button("Al centro (orizzontale)") { doc?.align(.hCenter) }
+                Button("A destra") { doc?.align(.right) }
+                Divider()
+                Button("In alto") { doc?.align(.top) }
+                Button("Al centro (verticale)") { doc?.align(.vCenter) }
+                Button("In basso") { doc?.align(.bottom) }
+                Divider()
+                Button("Distribuisci in orizzontale") { doc?.distribute(horizontal: true) }
+                Button("Distribuisci in verticale") { doc?.distribute(horizontal: false) }
+            }
             Divider()
             Button("Aggiungi maschera (dalla selezione)") { doc?.addMaskFromSelection() }
             Button("Inverti maschera") { doc?.invertMask() }

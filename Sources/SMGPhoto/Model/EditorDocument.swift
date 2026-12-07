@@ -45,6 +45,13 @@ final class EditorDocument: ObservableObject, Identifiable {
 
     /// Anteprima del tratto di pennello in corso (sostituisce il contenuto del livello attivo).
     var strokeOverride: (id: UUID, image: CIImage)? { didSet { contentChanged() } }
+    /// Anteprima della gabbia di trasformazione (contenuto del livello trasformato).
+    var transformOverride: (id: UUID, image: CIImage)? { didSet { contentChanged() } }
+    /// Livelli selezionati insieme a quello attivo (⌘ clic nel pannello Livelli).
+    @Published var selectedLayerIDs: Set<UUID> = []
+    @Published var transformActive = false
+    @Published var transformMode: TransformMode = .free
+    @Published var alignTarget: AlignTarget = .canvas
     var isInteracting = false
     /// Livello di testo in modifica sulla tela (nascosto nel disegno: lo mostra il campo di testo).
     var editingTextLayerID: UUID? { didSet { contentChanged() } }
@@ -78,8 +85,8 @@ final class EditorDocument: ObservableObject, Identifiable {
     func compositeCI(level: Int = 0) -> CIImage {
         var overrides: [UUID: CIImage] = [:]
         let k = Compositor.scale(level)
-        if let s = strokeOverride {
-            overrides[s.id] = level == 0 ? s.image : s.image.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        for o in [strokeOverride, transformOverride].compactMap({ $0 }) {
+            overrides[o.id] = level == 0 ? o.image : o.image.transformed(by: CGAffineTransform(scaleX: k, y: k))
         }
         if let tid = editingTextLayerID { overrides[tid] = CIImage.empty() }
         return Compositor.composite(layers, canvas: canvasSize, overrides: overrides, level: level)

@@ -134,6 +134,30 @@ enum SelfTest {
         let oldFX = #"{"shadow":{"enabled":true},"stroke":{"enabled":false,"size":3}}"#
         check((try? JSONDecoder().decode(LayerEffects.self, from: Data(oldFX.utf8))) != nil, "compatibilità effetti salvati prima")
 
+        // Allinea e trasforma
+        doc.newEmptyLayer()
+        doc.fgColor = RGBAColor(r: 0, g: 0.6, b: 0)
+        doc.selectPath(CGPath(rect: CGRect(x: 10, y: 10, width: 40, height: 30), transform: nil), mode: .replace)
+        doc.fillSelection(with: doc.fgColor)
+        doc.deselect()
+        doc.alignTarget = .canvas
+        doc.align(.right); doc.align(.top)
+        if let l = doc.activeLayer, let b = doc.contentBounds(l) {
+            check(abs(b.maxX - doc.canvasSize.width) <= 2 && abs(b.maxY - doc.canvasSize.height) <= 2, "allinea in alto a destra")
+        }
+        doc.align(.hCenter); doc.align(.vCenter)
+        if let l = doc.activeLayer, let b = doc.contentBounds(l) {
+            check(abs(b.midX - doc.canvasSize.width / 2) <= 2 && abs(b.midY - doc.canvasSize.height / 2) <= 2, "allinea al centro")
+            var q = Quad(rect: b)
+            q.tl.x += 10; q.tr.x -= 10                      // prospettiva
+            doc.commitTransform(l.id, source: b, quad: q)
+            check(doc.activeLayer.map { $0.image.width <= Int(b.width) + 2 } ?? false, "prospettiva")
+            let b2 = doc.contentBounds(doc.activeLayer!)!
+            let rotQ = Quad(rect: b2).applying(CGAffineTransform(translationX: b2.midX, y: b2.midY).rotated(by: .pi / 4).translatedBy(x: -b2.midX, y: -b2.midY))
+            doc.commitTransform(l.id, source: b2, quad: rotQ)
+            check((doc.activeLayer?.image.width ?? 0) > Int(b2.width), "rotazione 45°")
+        }
+
         // Salva e riapri .smgphoto
         let file = tmp.appendingPathComponent("prova.smgphoto")
         do {

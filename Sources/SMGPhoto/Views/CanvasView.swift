@@ -11,6 +11,7 @@ struct CanvasRepresentable: NSViewRepresentable {
         view.needsDisplay = true
         view.window?.invalidateCursorRects(for: view)
         view.syncTextEditor()
+        view.syncTransform()
     }
 }
 
@@ -92,6 +93,18 @@ final class CanvasNSView: NSView {
     private var isDragging = false
     private var trackingArea: NSTrackingArea?
 
+    // Gabbia di trasformazione
+    fileprivate enum TDrag { case none, move, rotate(startAngle: CGFloat), handle(Int) }
+    fileprivate struct TSession {
+        let id: UUID
+        let source: CGRect
+        var quad: Quad
+        var startQuad: Quad
+        var drag: TDrag = .none
+    }
+    fileprivate var tsession: TSession?
+    private var moveStarts: [UUID: CGPoint] = [:]
+
     // Testo sulla tela
     private enum TextDrag { case none, create, resize(handle: Int, start: CGRect, id: UUID) }
     private var textDrag: TextDrag = .none
@@ -157,6 +170,9 @@ final class CanvasNSView: NSView {
         case .actual: setZoom(1, around: center)
         case .zoomIn: setZoom(zoom * 1.25, around: center)
         case .zoomOut: setZoom(zoom / 1.25, around: center)
+        case .beginTransform: beginTransform(handle: nil, at: nil)
+        case .commitTransform: commitTransform()
+        case .cancelTransform: cancelTransform()
         }
     }
 
@@ -334,7 +350,9 @@ final class CanvasNSView: NSView {
             ctx.restoreGState()
         }
 
-        if tool == .text || tool == .move, let l = doc.activeLayer, l.kind == .text {
+        drawTransformCage(ctx)
+
+        if tool == .text, let l = doc.activeLayer, l.kind == .text {
             let r = l.frame.applying(viewTransform)
             ctx.saveGState()
             ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
@@ -425,6 +443,11 @@ final class CanvasNSView: NSView {
         }
         dragMode = modeFor(e)
 
+        if doc.tool == .move, transformMouseDown(vp: vp, dp: dp, event: e) {
+            needsDisplay = true
+            return
+        }
+
         switch doc.tool {
         case .zoom:
             setZoom(e.modifierFlags.contains(.option) ? zoom / 1.5 : zoom * 1.5, around: vp)
@@ -433,6 +456,10 @@ final class CanvasNSView: NSView {
             guard let l = doc.requireActive() else { isDragging = false; return }
             movingLayerID = l.id
             layerStartOffset = l.offset
+            moveStarts = [:]
+            for id in doc.arrangedIDs {
+                if let x = doc.layers.first(where: { $0.id == id }), !x.locked { moveStarts[id] = x.offset }
+            }
             doc.checkpoint("Sposta livello")
             doc.isInteracting = true
         case .lasso:
@@ -478,10 +505,13 @@ final class CanvasNSView: NSView {
         doc.status.cursor = dp
         switch doc.tool {
         case .move:
-            if let id = movingLayerID {
-                let nx = (layerStartOffset.x + dp.x - dragStartDoc.x).rounded()
-                let ny = (layerStartOffset.y + dp.y - dragStartDoc.y).rounded()
-                doc.update(id) { $0.offset = CGPoint(x: nx, y: ny) }
+            if tsession != nil {
+                transformMouseDragged(dp: dp, event: e)
+            } else if movingLayerID != nil {
+                let dx = (dp.x - dragStartDoc.x).rounded(), dy = (dp.y - dragStartDoc.y).rounded()
+                for (id, start) in moveStarts {
+                    doc.update(id) { $0.offset = CGPoint(x: start.x + dx, y: start.y + dy) }
+                }
             }
         case .lasso:
             lassoPoints.append(dp)
@@ -534,6 +564,11 @@ final class CanvasNSView: NSView {
                 doc.deselect()
             }
             lassoPoints = []
+        case .move:
+            if tsession != nil {
+                tsession?.drag = .none
+                tsession?.startQuad = tsession!.quad
+            }
         case .brush, .eraser:
             doc.commitStroke(name: doc.tool == .brush ? "Pennello" : "Gomma")
             stroke = nil
@@ -596,17 +631,19 @@ final class CanvasNSView: NSView {
         let step: CGFloat = e.modifierFlags.contains(.shift) ? 10 : 1
         switch e.keyCode {
         case 36, 76: // invio
+            if tsession != nil { commitTransform() }
             if doc.tool == .crop { doc.applyCrop() }
         case 53: // esc
+            if tsession != nil { cancelTransform() }
             doc.cropRect = nil
             lassoPoints = []
             needsDisplay = true
         case 51, 117: // canc
             doc.clearSelectionContent()
-        case 123: if doc.tool == .move { doc.nudgeActive(dx: -step, dy: 0) }
-        case 124: if doc.tool == .move { doc.nudgeActive(dx: step, dy: 0) }
-        case 125: if doc.tool == .move { doc.nudgeActive(dx: 0, dy: -step) }
-        case 126: if doc.tool == .move { doc.nudgeActive(dx: 0, dy: step) }
+        case 123: nudge(-step, 0)
+        case 124: nudge(step, 0)
+        case 125: nudge(0, -step)
+        case 126: nudge(0, step)
         default:
             super.keyDown(with: e)
         }
@@ -806,5 +843,228 @@ extension CanvasNSView: NSTextViewDelegate {
         }
         window?.makeFirstResponder(self)
         needsDisplay = true
+    }
+}
+
+// MARK: - Gabbia di trasformazione (come Photoshop)
+
+extension CanvasNSView {
+
+    private static let cornerSigns: [CGPoint] = [CGPoint(x: -1, y: -1), CGPoint(x: 1, y: -1), CGPoint(x: 1, y: 1), CGPoint(x: -1, y: 1)]
+    private static let edgeSigns: [CGPoint] = [CGPoint(x: 0, y: -1), CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1), CGPoint(x: -1, y: 0)]
+
+    /// Punti delle maniglie: 0-3 angoli (bs, bd, ad, as), 4-7 lati (basso, destra, alto, sinistra).
+    fileprivate func handlePoints(_ q: Quad) -> [CGPoint] {
+        func mid(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+        return [q.bl, q.br, q.tr, q.tl, mid(q.bl, q.br), mid(q.br, q.tr), mid(q.tr, q.tl), mid(q.tl, q.bl)]
+    }
+
+    /// Gabbia mostrata con lo strumento Sposta: quella della sessione o i limiti del livello attivo.
+    fileprivate var visibleCage: (quad: Quad, id: UUID, source: CGRect)? {
+        if let t = tsession { return (t.quad, t.id, t.source) }
+        guard doc.tool == .move, let l = doc.activeLayer, !l.locked, let b = doc.contentBounds(l) else { return nil }
+        return (Quad(rect: b), l.id, b)
+    }
+
+    fileprivate func drawTransformCage(_ ctx: CGContext) {
+        guard let cage = visibleCage else { return }
+        let q = cage.quad.applying(viewTransform)
+        let path = CGMutablePath()
+        path.addLines(between: [q.bl, q.br, q.tr, q.tl])
+        path.closeSubpath()
+        ctx.saveGState()
+        ctx.setLineWidth(1)
+        ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
+        ctx.addPath(path)
+        ctx.strokePath()
+        for p in handlePoints(q) {
+            let r = CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)
+            ctx.setFillColor(CGColor.white); ctx.fill(r)
+            ctx.setStrokeColor(CGColor.black); ctx.stroke(r)
+        }
+        if tsession != nil {
+            let c = q.center
+            ctx.setStrokeColor(CGColor.white)
+            ctx.strokeEllipse(in: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8))
+        }
+        ctx.restoreGState()
+    }
+
+    /// true se il clic è stato gestito dalla gabbia.
+    fileprivate func transformMouseDown(vp: CGPoint, dp: CGPoint, event: NSEvent) -> Bool {
+        guard let cage = visibleCage else { return false }
+        let vq = cage.quad.applying(viewTransform)
+        let pts = handlePoints(vq)
+        if let h = pts.firstIndex(where: { hypot($0.x - vp.x, $0.y - vp.y) <= 8 }) {
+            beginTransform(handle: h, at: dp)
+            return true
+        }
+        let path = CGMutablePath()
+        path.addLines(between: [vq.bl, vq.br, vq.tr, vq.tl]); path.closeSubpath()
+        let inside = path.contains(vp)
+        let nearCorner = [vq.bl, vq.br, vq.tr, vq.tl].contains { hypot($0.x - vp.x, $0.y - vp.y) <= 28 }
+        if !inside && nearCorner {
+            beginTransform(handle: nil, at: dp, rotate: true)
+            return true
+        }
+        if tsession != nil {
+            if inside {
+                tsession?.startQuad = tsession!.quad
+                tsession?.drag = .move
+                return true
+            }
+            // Clic lontano dalla gabbia: conferma la trasformazione.
+            commitTransform()
+            isDragging = false
+            return true
+        }
+        return false
+    }
+
+    func beginTransform(handle: Int?, at dp: CGPoint?, rotate: Bool = false) {
+        if tsession == nil {
+            guard let l = doc.requireActive() else { doc.transformActive = false; return }
+            guard let b = doc.contentBounds(l) else { doc.alert("Il livello è vuoto."); doc.transformActive = false; return }
+            if doc.tool != .move { doc.tool = .move }
+            tsession = TSession(id: l.id, source: b, quad: Quad(rect: b), startQuad: Quad(rect: b))
+            doc.transformActive = true
+        }
+        tsession?.startQuad = tsession!.quad
+        if rotate, let dp {
+            let c = tsession!.quad.center
+            tsession?.drag = .rotate(startAngle: atan2(dp.y - c.y, dp.x - c.x))
+        } else if let h = handle {
+            tsession?.drag = .handle(h)
+        } else {
+            tsession?.drag = .none
+        }
+        needsDisplay = true
+    }
+
+    private func params(_ q: Quad) -> (c: CGPoint, w: CGFloat, h: CGFloat, a: CGFloat) {
+        (q.center, hypot(q.br.x - q.bl.x, q.br.y - q.bl.y), hypot(q.tl.x - q.bl.x, q.tl.y - q.bl.y),
+         atan2(q.br.y - q.bl.y, q.br.x - q.bl.x))
+    }
+
+    private func rot(_ p: CGPoint, _ a: CGFloat) -> CGPoint {
+        CGPoint(x: p.x * cos(a) - p.y * sin(a), y: p.x * sin(a) + p.y * cos(a))
+    }
+
+    private func quad(c: CGPoint, w: CGFloat, h: CGFloat, a: CGFloat) -> Quad {
+        var q = Quad(rect: .zero)
+        q.corners = Self.cornerSigns.map { s in
+            let p = rot(CGPoint(x: s.x * w / 2, y: s.y * h / 2), a)
+            return CGPoint(x: c.x + p.x, y: c.y + p.y)
+        }
+        return q
+    }
+
+    fileprivate func transformMouseDragged(dp: CGPoint, event e: NSEvent) {
+        guard var t = tsession else { return }
+        let q0 = t.startQuad
+        let dx = dp.x - dragStartDoc.x, dy = dp.y - dragStartDoc.y
+        let shift = e.modifierFlags.contains(.shift)
+        let alt = e.modifierFlags.contains(.option)
+        let mode: TransformMode = e.modifierFlags.contains(.command) ? .distort : doc.transformMode
+
+        switch t.drag {
+        case .none:
+            return
+        case .move:
+            t.quad = q0.applying(CGAffineTransform(translationX: dx.rounded(), y: dy.rounded()))
+        case .rotate(let startAngle):
+            let p = params(q0)
+            var da = atan2(dp.y - p.c.y, dp.x - p.c.x) - startAngle
+            if shift { da = (da / (.pi / 12)).rounded() * (.pi / 12) }
+            t.quad = quad(c: p.c, w: p.w, h: p.h, a: p.a + da)
+        case .handle(let h):
+            if mode == .free {
+                let p = params(q0)
+                let s = h < 4 ? Self.cornerSigns[h] : Self.edgeSigns[h - 4]
+                let m = rot(CGPoint(x: dp.x - p.c.x, y: dp.y - p.c.y), -p.a)
+                var w = p.w, hh = p.h
+                var cl = CGPoint.zero
+                if alt {
+                    if s.x != 0 { w = max(2, 2 * abs(m.x)) }
+                    if s.y != 0 { hh = max(2, 2 * abs(m.y)) }
+                } else {
+                    let o = CGPoint(x: -s.x * p.w / 2, y: -s.y * p.h / 2)
+                    if s.x != 0 { w = max(2, s.x * (m.x - o.x)) }
+                    if s.y != 0 { hh = max(2, s.y * (m.y - o.y)) }
+                }
+                // Angoli: proporzionale (come Photoshop); con Maiuscole libero.
+                if h < 4 && !shift && p.w > 0 && p.h > 0 {
+                    let f = max(w / p.w, hh / p.h)
+                    w = p.w * f; hh = p.h * f
+                }
+                if !alt {
+                    let o = CGPoint(x: -s.x * p.w / 2, y: -s.y * p.h / 2)
+                    cl = CGPoint(x: s.x != 0 ? o.x + s.x * w / 2 : 0, y: s.y != 0 ? o.y + s.y * hh / 2 : 0)
+                }
+                let off = rot(cl, p.a)
+                t.quad = quad(c: CGPoint(x: p.c.x + off.x, y: p.c.y + off.y), w: w, h: hh, a: p.a)
+            } else {
+                var c = q0.corners
+                if h < 4 {
+                    if mode == .perspective {
+                        // Il vertice "gemello" si muove in modo simmetrico.
+                        if abs(dx) >= abs(dy) {
+                            let twin = [1, 0, 3, 2][h]
+                            c[h].x += dx; c[twin].x -= dx
+                        } else {
+                            let twin = [3, 2, 1, 0][h]
+                            c[h].y += dy; c[twin].y -= dy
+                        }
+                    } else {
+                        c[h].x += dx; c[h].y += dy
+                    }
+                } else {
+                    let pairs = [[0, 1], [1, 2], [2, 3], [3, 0]][h - 4]
+                    for i in pairs { c[i].x += dx; c[i].y += dy }
+                }
+                t.quad.corners = c
+            }
+        }
+        tsession = t
+        doc.previewTransform(t.id, source: t.source, quad: t.quad)
+        needsDisplay = true
+    }
+
+    func commitTransform() {
+        guard let t = tsession else { doc.transformActive = false; return }
+        tsession = nil
+        doc.commitTransform(t.id, source: t.source, quad: t.quad)
+        needsDisplay = true
+    }
+
+    func cancelTransform() {
+        tsession = nil
+        doc.cancelTransform()
+        needsDisplay = true
+    }
+
+    /// Chiamata quando il documento cambia (cambio strumento, comandi dal menu).
+    func syncTransform() {
+        if tsession != nil && doc.tool != .move { commitTransform() }
+        if tsession == nil && doc.transformActive && doc.tool == .move { beginTransform(handle: nil, at: nil) }
+        if let t = tsession, doc.activeLayerID != t.id { commitTransform() }
+    }
+
+    fileprivate func nudge(_ dx: CGFloat, _ dy: CGFloat) {
+        if var t = tsession {
+            t.quad = t.quad.applying(CGAffineTransform(translationX: dx, y: dy))
+            t.startQuad = t.quad
+            tsession = t
+            doc.previewTransform(t.id, source: t.source, quad: t.quad)
+            needsDisplay = true
+            return
+        }
+        guard doc.tool == .move else { return }
+        let ids = doc.arrangedIDs
+        guard !ids.isEmpty else { return }
+        doc.checkpoint("Sposta", coalesce: "nudge")
+        for id in ids where doc.layers.first(where: { $0.id == id })?.locked == false {
+            doc.update(id) { $0.offset = CGPoint(x: $0.offset.x + dx, y: $0.offset.y + dy) }
+        }
     }
 }

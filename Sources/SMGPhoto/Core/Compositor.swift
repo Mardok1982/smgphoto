@@ -199,6 +199,8 @@ enum TextRenderer {
         para.alignment = t.align.ns
         para.lineHeightMultiple = CGFloat(max(0.5, t.lineSpacing))
         para.lineBreakMode = .byWordWrapping
+        // Sillabazione: il testo giustificato resta uniforme senza allargare troppo le lettere.
+        para.usesDefaultHyphenation = t.align == .justify
         var attrs: [NSAttributedString.Key: Any] = [.font: font(t, scale: scale),
                                                      .foregroundColor: t.color.nsColor,
                                                      .paragraphStyle: para]

@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import UniformTypeIdentifiers
 
 struct LayersPanel: View {
@@ -80,6 +81,7 @@ struct LayersPanel: View {
     @ViewBuilder
     private func row(_ layer: Layer) -> some View {
         let active = layer.id == doc.activeLayerID
+        let alsoSelected = doc.selectedLayerIDs.contains(layer.id)
         HStack(spacing: 8) {
             Button { doc.toggleVisibility(layer.id) } label: {
                 Image(systemName: layer.visible ? "eye" : "eye.slash")
@@ -119,10 +121,17 @@ struct LayersPanel: View {
         .font(.callout)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(active ? Color.accentColor.opacity(0.35) : Color.clear)
+        .background(active ? Color.accentColor.opacity(0.35) : alsoSelected ? Color.accentColor.opacity(0.18) : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { nameDraft = layer.name; renaming = layer.id }
-        .onTapGesture { doc.activeLayerID = layer.id; if renaming != layer.id { renaming = nil } }
+        .onTapGesture {
+            if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) {
+                doc.toggleLayerSelection(layer.id)
+            } else {
+                doc.selectOnly(layer.id)
+            }
+            if renaming != layer.id { renaming = nil }
+        }
         .contextMenu {
             Button("Rinomina") { nameDraft = layer.name; renaming = layer.id }
             Button("Duplica") { doc.activeLayerID = layer.id; doc.duplicateLayer() }

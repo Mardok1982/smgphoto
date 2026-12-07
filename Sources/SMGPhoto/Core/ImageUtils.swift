@@ -290,6 +290,54 @@ enum IU {
         return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0).intersection(full)
     }
 
+    private static let alphaLock = NSLock()
+    private static var alphaCache: [ObjectIdentifier: (src: CGImage, rect: CGRect?)] = [:]
+
+    /// Rettangolo dei pixel non trasparenti (coordinate dell'immagine, origine in basso a sinistra).
+    static func alphaBounds(_ img: CGImage) -> CGRect? {
+        let key = ObjectIdentifier(img)
+        alphaLock.lock()
+        if let c = alphaCache[key], c.src === img { alphaLock.unlock(); return c.rect }
+        alphaLock.unlock()
+        let maxDim = 1024
+        let s = min(1, Double(maxDim) / Double(max(img.width, img.height)))
+        let w = max(1, Int(Double(img.width) * s)), h = max(1, Int(Double(img.height) * s))
+        var result: CGRect?
+        if let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                               space: nil, bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) {
+            ctx.interpolationQuality = .high
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+            if let data = ctx.data {
+                let bpr = ctx.bytesPerRow
+                let p = data.bindMemory(to: UInt8.self, capacity: bpr * h)
+                var minX = w, maxX = -1, minRow = h, maxRow = -1
+                for row in 0..<h {
+                    let rp = p + row * bpr
+                    var first = -1
+                    for x in 0..<w where rp[x] > 2 { first = x; break }
+                    if first < 0 { continue }
+                    var last = first
+                    var x = w - 1
+                    while x > first { if rp[x] > 2 { last = x; break }; x -= 1 }
+                    minX = min(minX, first); maxX = max(maxX, last)
+                    minRow = min(minRow, row); maxRow = max(maxRow, row)
+                }
+                if maxX >= 0 {
+                    let inv = 1 / s
+                    let full = CGRect(x: 0, y: 0, width: img.width, height: img.height)
+                    let x0 = floor(Double(minX) * inv), x1 = ceil(Double(maxX + 1) * inv)
+                    let y0 = floor(Double(h - 1 - maxRow) * inv), y1 = ceil(Double(h - minRow) * inv)
+                    result = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0).intersection(full)
+                }
+            }
+        }
+        alphaLock.lock()
+        if alphaCache.count > 200 { alphaCache.removeAll() }
+        alphaCache[key] = (img, result)
+        alphaLock.unlock()
+        return result
+    }
+
     /// Contorno della maschera (per le "formiche marcianti") con Apple Vision.
     static func outline(for mask: CGImage) -> CGPath? {
         let req = VNDetectContoursRequest()
