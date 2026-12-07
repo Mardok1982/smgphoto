@@ -567,7 +567,7 @@ final class CanvasNSView: NSView {
         case .move:
             if tsession != nil {
                 tsession?.drag = .none
-                tsession?.startQuad = tsession!.quad
+                if let q = tsession?.quad { tsession?.startQuad = q }
             }
         case .brush, .eraser:
             doc.commitStroke(name: doc.tool == .brush ? "Pennello" : "Gomma")
@@ -909,7 +909,7 @@ extension CanvasNSView {
         }
         if tsession != nil {
             if inside {
-                tsession?.startQuad = tsession!.quad
+                if let q = tsession?.quad { tsession?.startQuad = q }
                 tsession?.drag = .move
                 return true
             }
@@ -929,7 +929,7 @@ extension CanvasNSView {
             tsession = TSession(id: l.id, source: b, quad: Quad(rect: b), startQuad: Quad(rect: b))
             doc.transformActive = true
         }
-        tsession?.startQuad = tsession!.quad
+        if let q = tsession?.quad { tsession?.startQuad = q }
         if rotate, let dp {
             let c = tsession!.quad.center
             tsession?.drag = .rotate(startAngle: atan2(dp.y - c.y, dp.x - c.x))
