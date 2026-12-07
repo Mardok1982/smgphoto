@@ -105,7 +105,7 @@ struct AdjustPanel: View {
                 Button {
                     doc.claudeAutoAdjust()
                 } label: {
-                    Label("Auto-regolazione con Claude", systemImage: "sparkles")
+                    Label("Auto-regolazione AI", systemImage: "sparkles")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -217,8 +217,8 @@ struct AIPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             if !keysPresent {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Mancano le chiavi API", systemImage: "key.fill").font(.headline)
-                    Text("Inseriscile in SMGPhoto ▸ Impostazioni per usare ChatGPT e Claude. La selezione del soggetto funziona anche senza.")
+                    Label("ChatGPT non collegato", systemImage: "key.fill").font(.headline)
+                    Text("In SMGPhoto ▸ Impostazioni premi «Continua con ChatGPT» (usa il tuo abbonamento) o inserisci le chiavi API. «Genera nel web» e la selezione del soggetto funzionano anche senza.")
                         .font(.caption)
                     SettingsLink { Text("Apri Impostazioni") }
                 }
@@ -260,7 +260,7 @@ struct AIPanel: View {
                     HStack {
                         Button {
                             Task { if let p = await doc.claudeImprovePrompt(genPrompt, forFill: false) { genPrompt = p } }
-                        } label: { Label("Migliora con Claude", systemImage: "wand.and.stars") }
+                        } label: { Label("Migliora prompt", systemImage: "wand.and.stars") }
                         Spacer()
                         Button("Genera") {
                             doc.aiGenerate(prompt: genPrompt, size: genSize, quality: genQuality, transparent: transparent)
@@ -316,6 +316,19 @@ struct AIPanel: View {
                 .controlSize(.small)
             }
 
+            GroupBox("Formati social") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Button {
+                        doc.activeSheet = .social
+                    } label: {
+                        Label("Declina per i social…", systemImage: "square.grid.3x3.square")
+                    }
+                    Text("Crea in un colpo le versioni per Instagram, Facebook, X, LinkedIn, YouTube, TikTok, Pinterest… con il soggetto sempre al centro.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .controlSize(.small)
+            }
+
             GroupBox("Upscaling") {
                 VStack(alignment: .leading, spacing: 6) {
                     Button("Aumenta risoluzione…") { doc.activeSheet = .upscale }
@@ -325,7 +338,7 @@ struct AIPanel: View {
                 .controlSize(.small)
             }
 
-            GroupBox("Claude") {
+            GroupBox("Assistente · \(AIConfig.assistantName)") {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Button("Analizza immagine") { doc.claudeAnalyze() }
@@ -344,6 +357,6 @@ struct AIPanel: View {
                 .controlSize(.small)
             }
         }
-        .onAppear { keysPresent = !AIConfig.openAIKey.isEmpty || !AIConfig.claudeKey.isEmpty }
+        .onAppear { keysPresent = !AIConfig.openAIKey.isEmpty || !AIConfig.claudeKey.isEmpty || ChatGPTAccount.shared.isSignedIn }
     }
 }

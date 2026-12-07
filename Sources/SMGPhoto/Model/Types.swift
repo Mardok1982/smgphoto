@@ -281,7 +281,7 @@ enum Tool: String, CaseIterable, Identifiable {
 // MARK: - Varie
 
 enum SheetKind: String, Identifiable {
-    case newDocument, imageSize, canvasSize, export, transform, upscale
+    case newDocument, imageSize, canvasSize, export, transform, upscale, social
     var id: String { rawValue }
 }
 

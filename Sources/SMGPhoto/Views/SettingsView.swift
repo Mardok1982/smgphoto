@@ -5,18 +5,27 @@ struct SettingsView: View {
     @State private var claudeKey = Keychain.get("claude") ?? ""
     @AppStorage(AIConfig.openAIModelKey) private var openAIModel = AIConfig.defaultOpenAIModel
     @AppStorage(AIConfig.claudeModelKey) private var claudeModel = AIConfig.defaultClaudeModel
+    @AppStorage(AIConfig.assistantKey) private var assistant = "auto"
     @State private var saved = false
 
     var body: some View {
         Form {
-            Section("ChatGPT · OpenAI") {
+            ChatGPTPlanSection()
+            Section("Chi fa prompt, analisi e auto-regolazione") {
+                Picker("Assistente", selection: $assistant) {
+                    Text("Automatico (ChatGPT se collegato)").tag("auto")
+                    Text("ChatGPT · abbonamento").tag("chatgpt")
+                    Text("Claude · API").tag("claude")
+                }
+            }
+            Section("ChatGPT · API OpenAI (a consumo, per creare immagini)") {
                 SecureField("Chiave API", text: $openAIKey)
                 TextField("Modello immagini", text: $openAIModel)
                 Text("Usato per: generare immagini, riempimento generativo, upscaling AI. Alcuni account OpenAI devono verificare l'organizzazione prima di usare i modelli GPT Image.")
                     .font(.caption).foregroundStyle(.secondary)
                 Link("Crea una chiave OpenAI", destination: URL(string: "https://platform.openai.com/api-keys")!)
             }
-            Section("Claude · Anthropic") {
+            Section("Claude · API Anthropic (a consumo)") {
                 SecureField("Chiave API", text: $claudeKey)
                 TextField("Modello", text: $claudeModel)
                 Text("Usato per: migliorare i prompt, analizzare l'immagine, auto-regolazione.")
@@ -39,8 +48,51 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 540, height: 470)
+        .frame(width: 560, height: 640)
         .onChange(of: openAIKey) { _, _ in saved = false }
         .onChange(of: claudeKey) { _, _ in saved = false }
+    }
+}
+
+/// Collegamento al piano ChatGPT senza API key ("Sign in with ChatGPT").
+struct ChatGPTPlanSection: View {
+    @ObservedObject private var account = ChatGPTAccount.shared
+    @AppStorage(ChatGPTAccount.modelKey) private var model = ""
+    @State private var error: String?
+
+    var body: some View {
+        Section("ChatGPT · il tuo abbonamento (senza API key)") {
+            if let c = account.credentials {
+                HStack {
+                    Label("Collegato\(c.email.map { " come " + $0 } ?? "")", systemImage: "checkmark.seal.fill")
+                        .foregroundStyle(.green)
+                    Spacer()
+                    Button("Disconnetti") { account.signOut() }
+                }
+                if !account.planUsageEnabled {
+                    Text("Uso del piano non concesso: serve ChatGPT Plus o Pro. Ricollegati e accetta «usa il mio piano».")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                Picker("Modello", selection: $model) {
+                    Text("Automatico").tag("")
+                    ForEach(account.models, id: \.self) { Text($0).tag($0) }
+                }
+                Button("Aggiorna elenco modelli") { Task { try? await account.loadModels() } }
+            } else {
+                Button {
+                    error = nil
+                    Task {
+                        do { try await account.signIn() } catch { self.error = error.localizedDescription }
+                    }
+                } label: {
+                    Label(account.signingIn ? "In attesa del browser…" : "Continua con ChatGPT", systemImage: "person.crop.circle.badge.checkmark")
+                }
+                .disabled(account.signingIn)
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            Text("Nessuna API key: l'uso rientra nei limiti del tuo piano Plus o Pro. Vale per migliorare i prompt, analizzare l'immagine e l'auto-regolazione. OpenAI non permette di generare o modificare immagini con l'abbonamento in questa modalità: per quello usa «Genera nel web» nel pannello AI, oppure le API.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .task { if account.isSignedIn && account.models.isEmpty { try? await account.loadModels() } }
     }
 }

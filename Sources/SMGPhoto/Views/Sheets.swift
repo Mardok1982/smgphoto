@@ -14,6 +14,7 @@ struct SheetHost: View {
         case .export: ExportSheet(doc: doc)
         case .transform: TransformSheet(doc: doc)
         case .upscale: UpscaleSheet(doc: doc)
+        case .social: SocialSheet(doc: doc)
         }
     }
 }

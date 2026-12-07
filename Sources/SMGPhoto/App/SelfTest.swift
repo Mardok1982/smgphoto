@@ -94,6 +94,19 @@ enum SelfTest {
         }
         check(!ColorProfiles.installedCMYK().isEmpty || true, "elenco profili CMYK")
 
+        // Formati social
+        var socialOK = true
+        for fmt in SocialFormat.all {
+            for mode in SocialFitMode.allCases {
+                guard let r = SocialResizer.render(flat, format: fmt, mode: mode, focus: CGRect(x: 50, y: 50, width: 100, height: 100), background: .white),
+                      r.width == fmt.width, r.height == fmt.height else { socialOK = false; continue }
+            }
+        }
+        check(socialOK, "formati social: \(SocialFormat.all.count) formati × 3 modalità")
+        let cr = SocialResizer.cropRect(imageSize: CGSize(width: 4000, height: 3000), aspect: 9.0 / 16.0,
+                                        focus: CGRect(x: 3500, y: 1000, width: 300, height: 300))
+        check(cr.maxX <= 4000 && cr.minX >= 0 && cr.contains(CGPoint(x: 3650, y: 1150)), "ritaglio intelligente segue il soggetto")
+
         // Trasformazioni del documento
         doc.transformCanvas(.rotateCW)
         check(doc.canvasSize == CGSize(width: 300, height: 400), "ruota 90°")

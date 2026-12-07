@@ -46,6 +46,18 @@ enum AIConfig {
         let v = UserDefaults.standard.string(forKey: openAIModelKey) ?? ""
         return v.isEmpty ? defaultOpenAIModel : v
     }
+    /// Chi fa i compiti testuali (prompt, analisi, auto-regolazione): "auto", "chatgpt" o "claude".
+    static let assistantKey = "assistantProvider"
+    @MainActor static var useChatGPTPlan: Bool {
+        let v = UserDefaults.standard.string(forKey: assistantKey) ?? "auto"
+        switch v {
+        case "chatgpt": return true
+        case "claude": return false
+        default: return ChatGPTAccount.shared.isSignedIn || claudeKey.isEmpty
+        }
+    }
+    @MainActor static var assistantName: String { useChatGPTPlan ? "ChatGPT" : "Claude" }
+
     static var claudeModel: String {
         let v = UserDefaults.standard.string(forKey: claudeModelKey) ?? ""
         return v.isEmpty ? defaultClaudeModel : v
@@ -141,9 +153,13 @@ enum OpenAIClient {
 // MARK: - Anthropic (Claude): prompt, analisi, auto-regolazione
 
 enum ClaudeClient {
+    /// Invia al servizio scelto: piano ChatGPT (senza API key) oppure API di Claude.
     static func send(system: String?, text: String, image: CGImage? = nil, maxTokens: Int = 1500) async throws -> String {
+        if await AIConfig.useChatGPTPlan {
+            return try await ChatGPTAccount.shared.respond(system: system, text: text, image: image)
+        }
         let key = AIConfig.claudeKey
-        guard !key.isEmpty else { throw AIError("Manca la chiave API di Claude: aprila in SMGPhoto ▸ Impostazioni (⌘,).") }
+        guard !key.isEmpty else { throw AIError("Collega ChatGPT oppure inserisci la chiave di Claude in SMGPhoto ▸ Impostazioni (⌘,).") }
         var content: [[String: Any]] = []
         if let image, let jpg = IU.jpeg(IU.fit(image, maxDimension: 1568), quality: 0.85) {
             content.append(["type": "image",
@@ -208,7 +224,7 @@ enum ClaudeClient {
         guard let s = answer.firstIndex(of: "{"), let e = answer.lastIndex(of: "}"),
               let d = String(answer[s...e]).data(using: .utf8),
               let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else {
-            throw AIError("Claude ha risposto in un formato inatteso.")
+            throw AIError("L'assistente ha risposto in un formato inatteso.")
         }
         func v(_ k: String, _ lo: Double, _ hi: Double, _ def: Double) -> Double {
             guard let n = obj[k] as? NSNumber else { return def }

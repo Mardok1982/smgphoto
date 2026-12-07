@@ -32,6 +32,9 @@ struct AppCommands: Commands {
             Button("Esporta (PNG, JPEG, TIFF · RGB/CMYK)…") { doc?.activeSheet = .export }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(noDoc)
+            Button("Declina per i social…") { doc?.activeSheet = .social }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+                .disabled(noDoc)
         }
 
         CommandGroup(replacing: .undoRedo) {
@@ -124,8 +127,8 @@ struct AppCommands: Commands {
             Button("Seleziona soggetto") { doc?.selectSubject(at: nil, mode: .replace) }
             Button("Rimuovi sfondo") { doc?.removeBackground() }
             Divider()
-            Button("Analizza immagine (Claude)") { doc?.claudeAnalyze() }
-            Button("Auto-regolazione (Claude)") { doc?.claudeAutoAdjust() }
+            Button("Analizza immagine (assistente)") { doc?.claudeAnalyze() }
+            Button("Auto-regolazione (assistente)") { doc?.claudeAutoAdjust() }
         }
 
         CommandGroup(before: .toolbar) {

@@ -178,7 +178,7 @@ extension EditorDocument {
     func claudeImprovePrompt(_ text: String, forFill: Bool) async -> String? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { alert("Scrivi prima un'idea, anche breve."); return nil }
-        busy = "Claude sta migliorando il prompt…"
+        busy = "\(AIConfig.assistantName) sta migliorando il prompt…"
         defer { busy = nil }
         do {
             return try await ClaudeClient.improvePrompt(t, forFill: forFill)
@@ -190,7 +190,7 @@ extension EditorDocument {
 
     func claudeAnalyze() {
         guard let img = flattenedImage() else { return }
-        busy = "Claude sta analizzando l'immagine…"
+        busy = "\(AIConfig.assistantName) sta analizzando l'immagine…"
         Task {
             defer { busy = nil }
             do {
@@ -210,13 +210,13 @@ extension EditorDocument {
         let rect = l.frame.intersection(canvasRect)
         guard rect.width >= 1, let img = IU.render(Compositor.rendered(tmp, includeOpacity: false), rect: rect) else { return }
         let id = l.id
-        busy = "Claude sta regolando la foto…"
+        busy = "\(AIConfig.assistantName) sta regolando la foto…"
         Task {
             defer { busy = nil }
             do {
                 let current = layers.first { $0.id == id }?.adjust ?? AdjustmentSettings()
                 let s = try await ClaudeClient.autoAdjust(img, current: current)
-                checkpoint("Auto-regolazione Claude")
+                checkpoint("Auto-regolazione AI")
                 update(id) { $0.adjust = s }
                 sideTab = .adjust
             } catch {
