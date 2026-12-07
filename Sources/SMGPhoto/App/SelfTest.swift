@@ -26,7 +26,7 @@ enum SelfTest {
         if let s = StrokeSession(canvas: doc.canvasSize, size: 40, hardness: 1, color: doc.fgColor) {
             s.dab(at: CGPoint(x: 100, y: 100))
             s.line(to: CGPoint(x: 300, y: 100))
-            doc.updateStroke(buffer: s.image()!, eraser: false, opacity: 1)
+            doc.updateStroke(buffer: s.ciImage(), eraser: false, opacity: 1)
             doc.commitStroke(name: "Pennello")
         }
         let c1 = doc.flattenedImage().flatMap { IU.sample($0, at: CGPoint(x: 200, y: 100)) }
@@ -51,14 +51,38 @@ enum SelfTest {
         // Maschera, regolazioni, effetti, fusione
         doc.addMaskFromSelection()
         check(doc.activeLayer?.mask != nil, "maschera dalla selezione")
-        doc.editActive("test") { $0.adjust.exposure = 0.5; $0.effects.shadow.enabled = true; $0.blendMode = .multiply }
-        check(doc.flattenedImage() != nil, "regolazioni + effetti + fusione")
+        doc.editActive("test") { $0.adjust.exposure = 0.5; $0.blendMode = .multiply }
+        check(doc.flattenedImage() != nil, "regolazioni + fusione")
+        // Tutti gli effetti di livello, a piena risoluzione e in anteprima ridotta
+        doc.editActive("effetti") {
+            $0.effects.dropShadow.enabled = true; $0.effects.innerShadow.enabled = true
+            $0.effects.outerGlow.enabled = true; $0.effects.innerGlow.enabled = true
+            $0.effects.bevel.enabled = true; $0.effects.colorOverlay.enabled = true
+            $0.effects.gradientOverlay.enabled = true; $0.effects.stroke.enabled = true
+        }
+        for pos in StrokePosition.allCases {
+            doc.editActive("traccia") { $0.effects.stroke.position = pos }
+            check(doc.flattenedImage() != nil && IU.render(doc.compositeCI(level: 2), rect: CGRect(x: 0, y: 0, width: 100, height: 75)) != nil,
+                  "tutti gli effetti di livello (traccia \(pos.title))")
+        }
+        doc.editActive("via effetti") { $0.effects = LayerEffects() }
         doc.deselect()
 
         // Testo
         doc.addTextLayer(at: CGPoint(x: 20, y: 150))
         doc.updateText { $0.text = "Ciao SMG" }
         check(doc.activeLayer?.kind == .text && (doc.activeLayer?.image.width ?? 0) > 20, "livello di testo")
+
+        // Area di testo giustificata e ridimensionabile
+        doc.addTextBox(rect: CGRect(x: 40, y: 40, width: 200, height: 120))
+        doc.updateText { $0.text = "Testo giustificato che va a capo da solo dentro il riquadro."; $0.align = .justify; $0.fontSize = 18 }
+        check(doc.activeLayer?.image.width == 200 && doc.activeLayer?.image.height == 120, "area di testo 200×120")
+        if let id = doc.activeLayerID { doc.resizeTextBox(id, to: CGRect(x: 40, y: 40, width: 150, height: 160)) }
+        check(doc.activeLayer?.image.width == 150 && doc.activeLayer?.text?.isBox == true, "ridimensiona area di testo")
+        let oldJSON = #"{"text":"Vecchio","fontFamily":"Helvetica","bold":true,"italic":false,"fontSize":30,"color":{"r":0,"g":0,"b":0,"a":1}}"#
+        check((try? JSONDecoder().decode(TextProps.self, from: Data(oldJSON.utf8)))?.align == .left, "compatibilità testi salvati prima")
+        let oldFX = #"{"shadow":{"enabled":true},"stroke":{"enabled":false,"size":3}}"#
+        check((try? JSONDecoder().decode(LayerEffects.self, from: Data(oldFX.utf8))) != nil, "compatibilità effetti salvati prima")
 
         // Salva e riapri .smgphoto
         let file = tmp.appendingPathComponent("prova.smgphoto")

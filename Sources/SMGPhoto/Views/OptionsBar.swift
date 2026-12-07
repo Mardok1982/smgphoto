@@ -113,25 +113,47 @@ struct TextToolOptions: View {
 
     var body: some View {
         if let l = doc.activeLayer, l.kind == .text, let t = l.text {
-            TextField("Testo", text: Binding(get: { t.text }, set: { v in doc.updateText { $0.text = v } }))
-                .frame(width: 200)
-            Picker("", selection: Binding(get: { t.fontFamily }, set: { v in doc.updateText { $0.fontFamily = v } })) {
+            Picker("", selection: bind(t.fontFamily) { $0.fontFamily = $1 }) {
                 ForEach(Self.families, id: \.self) { Text($0).tag($0) }
             }
             .labelsHidden()
-            .frame(width: 160)
-            TextField("Dimensione", value: Binding(get: { t.fontSize }, set: { v in doc.updateText { $0.fontSize = max(1, v) } }),
-                      format: .number)
-                .frame(width: 54)
-            Toggle("G", isOn: Binding(get: { t.bold }, set: { v in doc.updateText { $0.bold = v } }))
-                .toggleStyle(.button).help("Grassetto")
-            Toggle("C", isOn: Binding(get: { t.italic }, set: { v in doc.updateText { $0.italic = v } }))
-                .toggleStyle(.button).help("Corsivo")
+            .frame(width: 150)
+            Toggle("G", isOn: bind(t.bold) { $0.bold = $1 }).toggleStyle(.button).help("Grassetto")
+            Toggle("C", isOn: bind(t.italic) { $0.italic = $1 }).toggleStyle(.button).help("Corsivo")
+            HStack(spacing: 3) {
+                TextField("", value: bind(t.fontSize) { $0.fontSize = max(1, $1) }, format: .number.precision(.fractionLength(0...1)))
+                    .frame(width: 46)
+                Stepper("", value: bind(t.fontSize) { $0.fontSize = max(1, $1) }, in: 1...2000, step: 2).labelsHidden()
+                Text("px").font(.caption)
+            }
             ColorPicker("", selection: Binding(get: { t.color.color },
-                                               set: { v in doc.updateText { $0.color = RGBAColor(color: v) } }))
+                                               set: { v in doc.updateText { $0.color = RGBAColor(color: v) } }),
+                        supportsOpacity: false)
                 .labelsHidden()
+            Picker("", selection: bind(t.align) { $0.align = $1 }) {
+                ForEach(TextAlign.allCases) { a in Image(systemName: a.icon).help(a.title).tag(a) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 130)
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.up.and.down.text.horizontal").help("Interlinea")
+                Slider(value: bind(t.lineSpacing) { $0.lineSpacing = $1 }, in: 0.6...3).frame(width: 70)
+            }
+            HStack(spacing: 3) {
+                Image(systemName: "character").help("Spaziatura tra le lettere")
+                TextField("", value: bind(t.tracking) { $0.tracking = $1 }, format: .number).frame(width: 44)
+            }
+            if !t.isBox {
+                Text("Trascina sull'immagine per un'area di testo che va a capo").font(.caption).foregroundStyle(.secondary)
+            }
         } else {
-            Text("Clic sull'immagine per aggiungere un testo; poi modificalo qui.").foregroundStyle(.secondary)
+            Text("Clic: testo su una riga · Trascina: area di testo che va a capo · Clic su un testo: modificalo")
+                .foregroundStyle(.secondary)
         }
+    }
+
+    private func bind<T: Equatable>(_ value: T, _ set: @escaping (inout TextProps, T) -> Void) -> Binding<T> {
+        Binding(get: { value }, set: { v in doc.updateText { set(&$0, v) } })
     }
 }

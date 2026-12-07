@@ -46,6 +46,8 @@ final class EditorDocument: ObservableObject, Identifiable {
     /// Anteprima del tratto di pennello in corso (sostituisce il contenuto del livello attivo).
     var strokeOverride: (id: UUID, image: CIImage)? { didSet { contentChanged() } }
     var isInteracting = false
+    /// Livello di testo in modifica sulla tela (nascosto nel disegno: lo mostra il campo di testo).
+    var editingTextLayerID: UUID? { didSet { contentChanged() } }
     var awaitingWebImage = false
     var webImportChangeCount = 0
 
@@ -72,10 +74,15 @@ final class EditorDocument: ObservableObject, Identifiable {
 
     // MARK: Composizione
 
-    func compositeCI() -> CIImage {
+    /// Composizione del documento. `level` > 0 = anteprima ridotta (1/2^level) per lo schermo.
+    func compositeCI(level: Int = 0) -> CIImage {
         var overrides: [UUID: CIImage] = [:]
-        if let s = strokeOverride { overrides[s.id] = s.image }
-        return Compositor.composite(layers, canvas: canvasSize, overrides: overrides)
+        let k = Compositor.scale(level)
+        if let s = strokeOverride {
+            overrides[s.id] = level == 0 ? s.image : s.image.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        }
+        if let tid = editingTextLayerID { overrides[tid] = CIImage.empty() }
+        return Compositor.composite(layers, canvas: canvasSize, overrides: overrides, level: level)
     }
 
     /// Immagine finale del documento. In "preview" è ridotta per restare fluida durante i trascinamenti.
@@ -488,9 +495,9 @@ final class EditorDocument: ObservableObject, Identifiable {
     // MARK: Pittura
 
     /// Aggiorna l'anteprima del tratto. `buffer` è grande quanto il quadro.
-    func updateStroke(buffer: CGImage, eraser: Bool, opacity: Double) {
+    func updateStroke(buffer: CIImage, eraser: Bool, opacity: Double) {
         guard let l = activeLayer else { return }
-        var s = CIImage(cgImage: buffer)
+        var s = buffer
         if let sel = selection { s = Compositor.applyMask(s, mask: sel.mask) }
         s = Compositor.withOpacity(s, opacity)
         let base = Compositor.content(of: l)
@@ -572,10 +579,12 @@ final class EditorDocument: ObservableObject, Identifiable {
         var props = TextProps()
         props.color = fgColor
         props.fontSize = max(24, (min(canvasSize.width, canvasSize.height) * 0.08).rounded())
+        props.text = ""
         let img = TextRenderer.render(props)
         checkpoint("Testo")
+        let pad = TextRenderer.pad(props)
         var l = Layer(name: "Testo", image: img,
-                      offset: CGPoint(x: p.x.rounded(), y: (p.y - CGFloat(img.height) / 2).rounded()))
+                      offset: CGPoint(x: (p.x - pad).rounded(), y: (p.y - CGFloat(img.height) / 2).rounded()))
         l.kind = .text
         l.text = props
         addLayer(l)
@@ -584,15 +593,62 @@ final class EditorDocument: ObservableObject, Identifiable {
     func updateText(_ body: (inout TextProps) -> Void) {
         guard let l = activeLayer, l.kind == .text, var props = l.text else { return }
         body(&props)
+        guard props != l.text else { return }
         let img = TextRenderer.render(props)
         let top = l.frame.maxY
+        var x = l.offset.x
+        // Il testo "punto" allineato al centro o a destra resta ancorato al suo punto di allineamento.
+        if !props.isBox {
+            switch props.align {
+            case .center: x = l.frame.midX - CGFloat(img.width) / 2
+            case .right: x = l.frame.maxX - CGFloat(img.width)
+            default: break
+            }
+        }
         let name = String(props.text.prefix(30)).replacingOccurrences(of: "\n", with: " ")
         editActive("Modifica testo", coalesce: "text") {
             $0.text = props
             $0.image = img
-            $0.offset = CGPoint(x: l.offset.x, y: top - CGFloat(img.height))
+            $0.offset = CGPoint(x: x.rounded(), y: top - CGFloat(img.height))
             $0.name = name.isEmpty ? "Testo" : name
         }
+    }
+
+    /// Nuovo testo in un riquadro (trascinando con lo strumento Testo).
+    func addTextBox(rect: CGRect) {
+        guard !isEmpty else { return }
+        var props = TextProps()
+        props.color = fgColor
+        props.fontSize = max(12, min(rect.height * 0.25, (min(canvasSize.width, canvasSize.height) * 0.06).rounded()))
+        props.text = ""
+        props.boxWidth = Double(rect.width.rounded())
+        props.boxHeight = Double(rect.height.rounded())
+        let img = TextRenderer.render(props)
+        checkpoint("Testo")
+        var l = Layer(name: "Testo", image: img, offset: rect.integral.origin)
+        l.kind = .text
+        l.text = props
+        addLayer(l)
+    }
+
+    /// Ridimensiona il riquadro del testo (il testo va a capo di nuovo).
+    func resizeTextBox(_ id: UUID, to frame: CGRect) {
+        guard let i = layerIndex(id), var props = layers[i].text else { return }
+        let r = frame.integral
+        props.boxWidth = Double(max(8, r.width))
+        props.boxHeight = Double(max(8, r.height))
+        let img = TextRenderer.render(props)
+        update(id) {
+            $0.text = props
+            $0.image = img
+            $0.offset = r.origin
+        }
+    }
+
+    /// Cambia il testo di un livello specifico durante la modifica sulla tela.
+    func setText(_ id: UUID, _ text: String) {
+        guard activeLayerID == id else { return }
+        updateText { $0.text = text }
     }
 
     // MARK: Immagine e quadro
@@ -659,10 +715,11 @@ final class EditorDocument: ObservableObject, Identifiable {
             }
             l.offset = CGPoint(x: (l.offset.x * sx).rounded(), y: (l.offset.y * sy).rounded())
             if let m = l.mask { l.mask = IU.resampleMask(m, width: width, height: height) }
-            l.effects.shadow.distance *= Double(sy)
-            l.effects.shadow.blur *= Double(sy)
-            l.effects.stroke.size *= Double(sy)
-            l.effects.glow.size *= Double(sy)
+            let k = Double(sy)
+            l.effects.dropShadow.distance *= k; l.effects.dropShadow.size *= k
+            l.effects.innerShadow.distance *= k; l.effects.innerShadow.size *= k
+            l.effects.outerGlow.size *= k; l.effects.innerGlow.size *= k
+            l.effects.bevel.size *= k; l.effects.stroke.size *= k
             return l
         }
         canvasSize = CGSize(width: width, height: height)

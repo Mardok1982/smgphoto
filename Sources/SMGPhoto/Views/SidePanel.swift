@@ -131,46 +131,104 @@ struct AdjustPanel: View {
     }
 }
 
-// MARK: - Effetti di livello
+// MARK: - Effetti di livello (stili come in Photoshop)
 
 struct EffectsPanel: View {
     @ObservedObject var doc: EditorDocument
+    @State private var open: Set<String> = []
 
     var body: some View {
         if let layer = doc.activeLayer {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Effetti · \(layer.name)").font(.headline).lineLimit(1)
+            let fx = layer.effects
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Stili · \(layer.name)").font(.headline).lineLimit(1)
+                    Spacer()
+                    Menu("Predefiniti") {
+                        Button("Testo con ombra") { preset { $0.dropShadow.enabled = true; $0.dropShadow.distance = 6; $0.dropShadow.size = 10 } }
+                        Button("Neon") { preset {
+                            $0.outerGlow.enabled = true; $0.outerGlow.color = RGBAColor(r: 0.2, g: 0.9, b: 1); $0.outerGlow.size = 30
+                            $0.innerGlow.enabled = true; $0.innerGlow.color = .white; $0.innerGlow.size = 6 } }
+                        Button("Rilievo") { preset { $0.bevel.enabled = true; $0.dropShadow.enabled = true; $0.dropShadow.opacity = 0.4 } }
+                        Button("Adesivo") { preset {
+                            $0.stroke.enabled = true; $0.stroke.size = 14; $0.stroke.color = .white
+                            $0.dropShadow.enabled = true; $0.dropShadow.distance = 4; $0.dropShadow.size = 8; $0.dropShadow.opacity = 0.35 } }
+                        Button("Oro") { preset {
+                            $0.gradientOverlay.enabled = true
+                            $0.gradientOverlay.color1 = RGBAColor(r: 0.55, g: 0.38, b: 0.08)
+                            $0.gradientOverlay.color2 = RGBAColor(r: 1, g: 0.87, b: 0.45)
+                            $0.bevel.enabled = true; $0.bevel.size = 6 } }
+                        Divider()
+                        Button("Rimuovi tutti gli stili") { preset { $0 = LayerEffects() } }
+                    }
+                    .controlSize(.small)
+                    .fixedSize()
+                }
 
-                GroupBox {
-                    VStack(spacing: 4) {
-                        header("Ombra esterna", \.shadow.enabled, \.shadow.color)
-                        if layer.effects.shadow.enabled {
-                            slider("Opacità", \.shadow.opacity, 0...1)
-                            slider("Angolo", \.shadow.angle, 0...360)
-                            slider("Distanza", \.shadow.distance, 0...200)
-                            slider("Morbidezza", \.shadow.blur, 0...150)
-                        }
-                    }
+                section("Ombra esterna", \.dropShadow.enabled, fx.dropShadow.enabled) {
+                    colorRow(\.dropShadow.color); blendRow(\.dropShadow.blend)
+                    slider("Opacità", \.dropShadow.opacity, 0...1)
+                    slider("Angolo", \.dropShadow.angle, 0...360)
+                    slider("Distanza", \.dropShadow.distance, 0...300)
+                    slider("Estensione", \.dropShadow.spread, 0...1)
+                    slider("Dimensione", \.dropShadow.size, 0...250)
                 }
-                GroupBox {
-                    VStack(spacing: 4) {
-                        header("Traccia (contorno)", \.stroke.enabled, \.stroke.color)
-                        if layer.effects.stroke.enabled {
-                            slider("Spessore", \.stroke.size, 1...60)
-                            slider("Opacità", \.stroke.opacity, 0...1)
-                        }
-                    }
+                section("Ombra interna", \.innerShadow.enabled, fx.innerShadow.enabled) {
+                    colorRow(\.innerShadow.color); blendRow(\.innerShadow.blend)
+                    slider("Opacità", \.innerShadow.opacity, 0...1)
+                    slider("Angolo", \.innerShadow.angle, 0...360)
+                    slider("Distanza", \.innerShadow.distance, 0...300)
+                    slider("Contrazione", \.innerShadow.spread, 0...1)
+                    slider("Dimensione", \.innerShadow.size, 0...250)
                 }
-                GroupBox {
-                    VStack(spacing: 4) {
-                        header("Bagliore esterno", \.glow.enabled, \.glow.color)
-                        if layer.effects.glow.enabled {
-                            slider("Dimensione", \.glow.size, 1...150)
-                            slider("Opacità", \.glow.opacity, 0...1)
-                        }
-                    }
+                section("Bagliore esterno", \.outerGlow.enabled, fx.outerGlow.enabled) {
+                    colorRow(\.outerGlow.color); blendRow(\.outerGlow.blend)
+                    slider("Opacità", \.outerGlow.opacity, 0...1)
+                    slider("Estensione", \.outerGlow.spread, 0...1)
+                    slider("Dimensione", \.outerGlow.size, 0...250)
                 }
-                Text("Gli effetti seguono la forma del livello (le parti trasparenti restano fuori).")
+                section("Bagliore interno", \.innerGlow.enabled, fx.innerGlow.enabled) {
+                    colorRow(\.innerGlow.color); blendRow(\.innerGlow.blend)
+                    slider("Opacità", \.innerGlow.opacity, 0...1)
+                    slider("Contrazione", \.innerGlow.spread, 0...1)
+                    slider("Dimensione", \.innerGlow.size, 0...250)
+                }
+                section("Smusso ed effetto rilievo", \.bevel.enabled, fx.bevel.enabled) {
+                    slider("Profondità", \.bevel.depth, 0.1...5)
+                    slider("Dimensione", \.bevel.size, 1...150)
+                    slider("Ammorbidisci", \.bevel.soften, 0...16)
+                    slider("Angolo luce", \.bevel.angle, 0...360)
+                    Picker("Direzione", selection: binding(\.bevel.up, false)) {
+                        Text("Su").tag(true); Text("Giù").tag(false)
+                    }
+                    .pickerStyle(.segmented).font(.caption)
+                    colorRow(\.bevel.highlightColor, title: "Luci")
+                    slider("Opacità luci", \.bevel.highlightOpacity, 0...1)
+                    colorRow(\.bevel.shadowColor, title: "Ombre")
+                    slider("Opacità ombre", \.bevel.shadowOpacity, 0...1)
+                }
+                section("Sovrapposizione colore", \.colorOverlay.enabled, fx.colorOverlay.enabled) {
+                    colorRow(\.colorOverlay.color); blendRow(\.colorOverlay.blend)
+                    slider("Opacità", \.colorOverlay.opacity, 0...1)
+                }
+                section("Sovrapposizione sfumatura", \.gradientOverlay.enabled, fx.gradientOverlay.enabled) {
+                    colorRow(\.gradientOverlay.color1, title: "Inizio")
+                    colorRow(\.gradientOverlay.color2, title: "Fine")
+                    blendRow(\.gradientOverlay.blend)
+                    slider("Opacità", \.gradientOverlay.opacity, 0...1)
+                    slider("Angolo", \.gradientOverlay.angle, 0...360)
+                    Toggle("Inverti", isOn: binding(\.gradientOverlay.reverse, false)).font(.caption)
+                }
+                section("Traccia", \.stroke.enabled, fx.stroke.enabled) {
+                    colorRow(\.stroke.color); blendRow(\.stroke.blend)
+                    Picker("Posizione", selection: binding(\.stroke.position, .outside)) {
+                        ForEach(StrokePosition.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented).font(.caption)
+                    slider("Spessore", \.stroke.size, 1...100)
+                    slider("Opacità", \.stroke.opacity, 0...1)
+                }
+                Text("Gli stili seguono la forma del livello e restano modificabili; «Applica ai pixel» nel pannello Regola li rende definitivi.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         } else {
@@ -178,27 +236,68 @@ struct EffectsPanel: View {
         }
     }
 
-    private func header(_ title: String, _ on: WritableKeyPath<LayerEffects, Bool>,
-                        _ color: WritableKeyPath<LayerEffects, RGBAColor>) -> some View {
-        HStack {
-            Toggle(title, isOn: Binding(
-                get: { doc.activeLayer?.effects[keyPath: on] ?? false },
-                set: { v in doc.editActive(title) { $0.effects[keyPath: on] = v } }))
-                .font(.callout.weight(.medium))
-            Spacer()
-            ColorPicker("", selection: Binding(
-                get: { (doc.activeLayer?.effects[keyPath: color] ?? .black).color },
-                set: { v in doc.editActive("Colore \(title)", coalesce: "fxc-\(title)") { $0.effects[keyPath: color] = RGBAColor(color: v) } }),
-                        supportsOpacity: false)
-                .labelsHidden()
+    private func preset(_ body: @escaping (inout LayerEffects) -> Void) {
+        doc.editActive("Stile predefinito") { body(&$0.effects) }
+    }
+
+    private func binding<T>(_ kp: WritableKeyPath<LayerEffects, T>, _ fallback: T) -> Binding<T> {
+        Binding(get: { doc.activeLayer?.effects[keyPath: kp] ?? fallback },
+                set: { v in doc.editActive("Stile livello", coalesce: "fx-\(kp.hashValue)") { $0.effects[keyPath: kp] = v } })
+    }
+
+    @ViewBuilder
+    private func section<Content: View>(_ title: String, _ on: WritableKeyPath<LayerEffects, Bool>, _ enabled: Bool,
+                                        @ViewBuilder content: @escaping () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Toggle("", isOn: binding(on, false)).labelsHidden().toggleStyle(.checkbox)
+                Button {
+                    if open.contains(title) { open.remove(title) } else { open.insert(title) }
+                } label: {
+                    HStack {
+                        Text(title).font(.callout.weight(enabled ? .semibold : .regular))
+                        Spacer()
+                        Image(systemName: open.contains(title) ? "chevron.down" : "chevron.right").font(.caption)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            if open.contains(title) {
+                VStack(spacing: 4) { content() }
+                    .padding(.leading, 22)
+                    .padding(.bottom, 4)
+            }
         }
+        .padding(6)
+        .background(Color.white.opacity(enabled ? 0.07 : 0.03), in: RoundedRectangle(cornerRadius: 6))
+        .onChange(of: enabled) { _, on in if on { open.insert(title) } }
     }
 
     private func slider(_ title: String, _ kp: WritableKeyPath<LayerEffects, Double>, _ range: ClosedRange<Double>) -> some View {
-        let b = Binding<Double>(
-            get: { doc.activeLayer?.effects[keyPath: kp] ?? 0 },
-            set: { v in doc.editActive("Effetto \(title)", coalesce: "fx-\(title)") { $0.effects[keyPath: kp] = v } })
-        return LabeledSlider(title: title, value: b, range: range)
+        LabeledSlider(title: title, value: binding(kp, range.lowerBound), range: range)
+    }
+
+    private func colorRow(_ kp: WritableKeyPath<LayerEffects, RGBAColor>, title: String = "Colore") -> some View {
+        HStack {
+            Text(title).font(.caption).frame(width: 92, alignment: .leading)
+            ColorPicker("", selection: Binding(get: { (doc.activeLayer?.effects[keyPath: kp] ?? .black).color },
+                                               set: { v in doc.editActive("Colore stile", coalesce: "fxc-\(kp.hashValue)") { $0.effects[keyPath: kp] = RGBAColor(color: v) } }),
+                        supportsOpacity: false)
+                .labelsHidden()
+            Spacer()
+        }
+    }
+
+    private func blendRow(_ kp: WritableKeyPath<LayerEffects, LayerBlendMode>) -> some View {
+        HStack {
+            Text("Fusione").font(.caption).frame(width: 92, alignment: .leading)
+            Picker("", selection: binding(kp, .normal)) {
+                ForEach(LayerBlendMode.allCases) { Text($0.title).tag($0) }
+            }
+            .labelsHidden()
+            .controlSize(.small)
+        }
     }
 }
 

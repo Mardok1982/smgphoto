@@ -4,29 +4,80 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 
 /// Combina i livelli (regolazioni, effetti, maschere, opacità, fusione) con Core Image.
+/// Copie ridotte (1/2, 1/4, …) delle immagini, per disegnare velocemente quando lo zoom è basso.
+enum ProxyCache {
+    private struct Key: Hashable { let id: ObjectIdentifier; let level: Int }
+    private static let lock = NSLock()
+    private static var store: [Key: (src: CGImage, img: CGImage)] = [:]
+
+    static func image(_ img: CGImage, level: Int, gray: Bool = false) -> CGImage {
+        guard level > 0 else { return img }
+        let key = Key(id: ObjectIdentifier(img), level: level)
+        lock.lock()
+        if let hit = store[key], hit.src === img { lock.unlock(); return hit.img }
+        lock.unlock()
+        let d = 1 << level
+        let w = max(1, (img.width + d - 1) / d), h = max(1, (img.height + d - 1) / d)
+        let p = (gray ? IU.resampleMask(img, width: w, height: h) : IU.resampleCG(img, width: w, height: h)) ?? img
+        lock.lock()
+        if store.count > 120 { store.removeAll() }
+        store[key] = (img, p)
+        lock.unlock()
+        return p
+    }
+
+    /// CIImage della copia ridotta, già scalata alle dimensioni esatte (originale × scala).
+    static func ciImage(_ img: CGImage, level: Int, gray: Bool = false) -> CIImage {
+        let p = image(img, level: level, gray: gray)
+        let ci = gray ? IU.maskCI(p) : CIImage(cgImage: p)
+        guard level > 0 else { return ci }
+        let s = 1 / CGFloat(1 << level)
+        return ci.transformed(by: CGAffineTransform(scaleX: CGFloat(img.width) * s / CGFloat(p.width),
+                                                    y: CGFloat(img.height) * s / CGFloat(p.height)))
+    }
+}
+
 enum Compositor {
 
-    static func content(of layer: Layer) -> CIImage {
-        CIImage(cgImage: layer.image)
-            .transformed(by: CGAffineTransform(translationX: layer.offset.x, y: layer.offset.y))
+    static func scale(_ level: Int) -> CGFloat { 1 / CGFloat(1 << level) }
+
+    static func content(of layer: Layer, level: Int = 0) -> CIImage {
+        let s = scale(level)
+        return ProxyCache.ciImage(layer.image, level: level)
+            .transformed(by: CGAffineTransform(translationX: layer.offset.x * s, y: layer.offset.y * s))
     }
 
     /// Livello pronto per la fusione: contenuto + regolazioni + effetti + maschera + opacità.
-    static func rendered(_ layer: Layer, contentOverride: CIImage? = nil, includeOpacity: Bool = true) -> CIImage {
-        var img = contentOverride ?? content(of: layer)
-        img = adjusted(img, layer.adjust)
-        if layer.effects.any { img = applyEffects(img, layer.effects) }
-        if let m = layer.mask, layer.maskEnabled { img = applyMask(img, mask: m) }
-        if includeOpacity { img = withOpacity(img, layer.opacity) }
-        return img
+    /// `level` > 0 lavora su una copia ridotta (1/2^level) per l'anteprima a schermo.
+    static func renderedParts(_ layer: Layer, contentOverride: CIImage? = nil, includeOpacity: Bool = true, level: Int = 0) -> LayerParts {
+        let s = scale(level)
+        var img = contentOverride ?? content(of: layer, level: level)
+        img = adjusted(img, layer.adjust, scale: s)
+        var parts = layer.effects.any ? EffectsRenderer.parts(img, layer.effects, scale: s) : LayerParts(below: [], body: img)
+        func finish(_ i: CIImage) -> CIImage {
+            var r = i
+            if let m = layer.mask, layer.maskEnabled { r = applyMask(r, mask: m, level: level) }
+            if includeOpacity { r = withOpacity(r, layer.opacity) }
+            return r
+        }
+        parts.body = finish(parts.body)
+        parts.below = parts.below.map { (finish($0.image), $0.blend) }
+        return parts
     }
 
-    static func composite(_ layers: [Layer], canvas: CGSize, overrides: [UUID: CIImage] = [:]) -> CIImage {
-        let rect = CGRect(origin: .zero, size: canvas)
+    /// Livello con tutti gli effetti in un'unica immagine (per unire, applicare, copiare).
+    static func rendered(_ layer: Layer, contentOverride: CIImage? = nil, includeOpacity: Bool = true, level: Int = 0) -> CIImage {
+        renderedParts(layer, contentOverride: contentOverride, includeOpacity: includeOpacity, level: level).flattened()
+    }
+
+    static func composite(_ layers: [Layer], canvas: CGSize, overrides: [UUID: CIImage] = [:], level: Int = 0) -> CIImage {
+        let s = scale(level)
+        let rect = CGRect(x: 0, y: 0, width: canvas.width * s, height: canvas.height * s)
         var acc = CIImage(color: CIColor.clear).cropped(to: rect)
         for layer in layers where layer.visible {
-            let img = rendered(layer, contentOverride: overrides[layer.id])
-            acc = blend(img, over: acc, mode: layer.blendMode)
+            let parts = renderedParts(layer, contentOverride: overrides[layer.id], level: level)
+            for b in parts.below { acc = blend(b.image, over: acc, mode: b.blend) }
+            acc = blend(parts.body, over: acc, mode: layer.blendMode)
         }
         return acc.cropped(to: rect)
     }
@@ -47,17 +98,17 @@ enum Compositor {
         return f.outputImage ?? img
     }
 
-    static func applyMask(_ img: CIImage, mask: CGImage) -> CIImage {
+    static func applyMask(_ img: CIImage, mask: CGImage, level: Int = 0) -> CIImage {
         let f = CIFilter.blendWithMask()
         f.inputImage = img
         f.backgroundImage = CIImage.empty()
-        f.maskImage = IU.maskCI(mask)
+        f.maskImage = ProxyCache.ciImage(mask, level: level, gray: true)
         return (f.outputImage ?? img).cropped(to: img.extent)
     }
 
     // MARK: Regolazioni
 
-    static func adjusted(_ input: CIImage, _ s: AdjustmentSettings) -> CIImage {
+    static func adjusted(_ input: CIImage, _ s: AdjustmentSettings, scale k: CGFloat = 1) -> CIImage {
         if s.isIdentity { return input }
         let extent = input.extent
         var img = input
@@ -104,7 +155,7 @@ enum Compositor {
             img = f.outputImage ?? img
         }
         if s.blur > 0 {
-            img = img.clampedToExtent().applyingGaussianBlur(sigma: s.blur).cropped(to: extent)
+            img = img.clampedToExtent().applyingGaussianBlur(sigma: s.blur * Double(k)).cropped(to: extent)
         }
         if s.grayscale {
             let f = CIFilter.photoEffectMono(); f.inputImage = img
@@ -129,79 +180,53 @@ enum Compositor {
         return img.cropped(to: extent)
     }
 
-    // MARK: Effetti
-
-    /// Sagoma del livello riempita con un colore (usata per ombra, traccia, bagliore).
-    static func silhouette(_ img: CIImage, color: RGBAColor, opacity: Double) -> CIImage {
-        let solid = CIImage(color: CIColor(red: CGFloat(color.r), green: CGFloat(color.g),
-                                           blue: CGFloat(color.b), alpha: CGFloat(opacity)))
-        let f = CIFilter.blendWithAlphaMask()
-        f.inputImage = solid
-        f.backgroundImage = CIImage.empty()
-        f.maskImage = img
-        return (f.outputImage ?? img).cropped(to: img.extent)
-    }
-
-    static func padded(_ img: CIImage, by r: CGFloat) -> CIImage {
-        img.composited(over: CIImage(color: CIColor.clear).cropped(to: img.extent.insetBy(dx: -r, dy: -r)))
-    }
-
-    static func applyEffects(_ img: CIImage, _ fx: LayerEffects) -> CIImage {
-        var below: [CIImage] = []
-
-        if fx.shadow.enabled {
-            let s = fx.shadow
-            let a = s.angle * .pi / 180
-            let sil = silhouette(img, color: s.color, opacity: s.opacity)
-            let blurred = s.blur > 0 ? sil.applyingGaussianBlur(sigma: s.blur / 2) : sil
-            below.append(blurred.transformed(by: CGAffineTransform(translationX: CGFloat(-cos(a) * s.distance),
-                                                                     y: CGFloat(-sin(a) * s.distance))))
-        }
-        if fx.glow.enabled {
-            let g = fx.glow
-            let base = padded(img, by: CGFloat(g.size) * 2)
-            let sil = silhouette(base, color: g.color, opacity: g.opacity)
-            let f = CIFilter.morphologyMaximum(); f.inputImage = sil; f.radius = Float(g.size * 0.3)
-            let grown = f.outputImage ?? sil
-            below.append(grown.applyingGaussianBlur(sigma: g.size / 2))
-        }
-        if fx.stroke.enabled {
-            let s = fx.stroke
-            let base = padded(img, by: CGFloat(s.size) + 2)
-            let sil = silhouette(base, color: s.color, opacity: s.opacity)
-            let f = CIFilter.morphologyMaximum(); f.inputImage = sil; f.radius = Float(s.size)
-            below.append(f.outputImage ?? sil)
-        }
-
-        var result = img
-        for b in below.reversed() { result = result.composited(over: b) }
-        return result
-    }
 }
 
 /// Trasforma le proprietà di testo in immagine.
 enum TextRenderer {
-    static func font(_ t: TextProps) -> NSFont {
+    static func font(_ t: TextProps, scale: CGFloat = 1) -> NSFont {
         var traits: NSFontTraitMask = []
         if t.bold { traits.insert(.boldFontMask) }
         if t.italic { traits.insert(.italicFontMask) }
-        let size = CGFloat(max(1, t.fontSize))
+        let size = max(1, CGFloat(t.fontSize) * scale)
         return NSFontManager.shared.font(withFamily: t.fontFamily, traits: traits, weight: t.bold ? 9 : 5, size: size)
             ?? NSFont.systemFont(ofSize: size, weight: t.bold ? .bold : .regular)
     }
 
+    /// Attributi del testo (usati sia per disegnare il livello sia per il campo di modifica sulla tela).
+    static func attributes(_ t: TextProps, scale: CGFloat = 1) -> [NSAttributedString.Key: Any] {
+        let para = NSMutableParagraphStyle()
+        para.alignment = t.align.ns
+        para.lineHeightMultiple = CGFloat(max(0.5, t.lineSpacing))
+        para.lineBreakMode = .byWordWrapping
+        return [.font: font(t, scale: scale),
+                .foregroundColor: t.color.nsColor,
+                .paragraphStyle: para,
+                .kern: CGFloat(t.tracking / 1000 * t.fontSize) * scale]
+    }
+
+    /// Margine attorno al testo "punto".
+    static func pad(_ t: TextProps) -> CGFloat { ceil(CGFloat(t.fontSize) * 0.2) }
+
     static func render(_ t: TextProps) -> CGImage {
-        let attrs: [NSAttributedString.Key: Any] = [.font: font(t), .foregroundColor: t.color.nsColor]
-        let str = NSAttributedString(string: t.text.isEmpty ? " " : t.text, attributes: attrs)
-        let bounds = str.boundingRect(with: CGSize(width: 100_000, height: 100_000),
-                                      options: [.usesLineFragmentOrigin, .usesFontLeading])
-        let pad = ceil(CGFloat(t.fontSize) * 0.2)
-        let w = Int(ceil(bounds.width + pad * 2)), h = Int(ceil(bounds.height + pad * 2))
+        let str = NSAttributedString(string: t.text.isEmpty ? " " : t.text, attributes: attributes(t))
+        let w: Int, h: Int
+        let drawRect: CGRect
+        if t.isBox, let bw = t.boxWidth, let bh = t.boxHeight {
+            w = max(1, Int(bw.rounded())); h = max(1, Int(bh.rounded()))
+            drawRect = CGRect(x: 0, y: 0, width: CGFloat(w), height: CGFloat(h))
+        } else {
+            let bounds = str.boundingRect(with: CGSize(width: 100_000, height: 100_000),
+                                          options: [.usesLineFragmentOrigin, .usesFontLeading])
+            let p = pad(t)
+            w = Int(ceil(bounds.width + p * 2)); h = Int(ceil(bounds.height + p * 2))
+            drawRect = CGRect(x: p, y: p, width: ceil(bounds.width) + 1, height: ceil(bounds.height) + 1)
+        }
         guard let ctx = IU.rgbaContext(width: w, height: h) else { return IU.solidImage(size: CGSize(width: 1, height: 1), color: nil) }
         let ns = NSGraphicsContext(cgContext: ctx, flipped: false)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = ns
-        str.draw(in: CGRect(x: pad, y: pad, width: ceil(bounds.width) + 1, height: ceil(bounds.height) + 1))
+        str.draw(in: drawRect)
         NSGraphicsContext.restoreGraphicsState()
         return ctx.makeImage() ?? IU.solidImage(size: CGSize(width: 1, height: 1), color: nil)
     }

@@ -10,6 +10,7 @@ struct CanvasRepresentable: NSViewRepresentable {
     func updateNSView(_ view: CanvasNSView, context: Context) {
         view.needsDisplay = true
         view.window?.invalidateCursorRects(for: view)
+        view.syncTextEditor()
     }
 }
 
@@ -57,6 +58,14 @@ final class StrokeSession {
     }
 
     func image() -> CGImage? { ctx.makeImage() }
+
+    /// Vista diretta sulla memoria del tratto (senza copiarla a ogni movimento del mouse).
+    func ciImage() -> CIImage {
+        guard let data = ctx.data else { return ctx.makeImage().map { CIImage(cgImage: $0) } ?? CIImage.empty() }
+        let d = Data(bytesNoCopy: data, count: ctx.bytesPerRow * ctx.height, deallocator: .none)
+        return CIImage(bitmapData: d, bytesPerRow: ctx.bytesPerRow,
+                       size: CGSize(width: ctx.width, height: ctx.height), format: .RGBA8, colorSpace: IU.sRGB)
+    }
 }
 
 /// Area di lavoro: disegna il documento e gestisce mouse, tastiera, zoom.
@@ -82,6 +91,12 @@ final class CanvasNSView: NSView {
     private var panning = false
     private var isDragging = false
     private var trackingArea: NSTrackingArea?
+
+    // Testo sulla tela
+    private enum TextDrag { case none, create, resize(handle: Int, start: CGRect, id: UUID) }
+    private var textDrag: TextDrag = .none
+    private var textEditor: CanvasTextView?
+    private var editingID: UUID?
 
     init(doc: EditorDocument) {
         self.doc = doc
@@ -153,6 +168,7 @@ final class CanvasNSView: NSView {
                          y: ((bounds.height - cs.height * zoom) / 2).rounded())
         publishZoom()
         needsDisplay = true
+        layoutTextEditor()
     }
 
     private func setZoom(_ z: CGFloat, around vp: CGPoint) {
@@ -162,6 +178,7 @@ final class CanvasNSView: NSView {
         origin = CGPoint(x: vp.x - dp.x * nz, y: vp.y - dp.y * nz)
         publishZoom()
         needsDisplay = true
+        layoutTextEditor()
     }
 
     private func publishZoom() {
@@ -203,13 +220,47 @@ final class CanvasNSView: NSView {
         NSBezierPath(rect: docRect).fill()
         NSGraphicsContext.restoreGraphicsState()
 
-        if let img = doc.compositeImage(preview: doc.isInteracting) {
-            ctx.interpolationQuality = zoom >= 3 ? .none : .high
-            ctx.draw(img, in: docRect)
+        if let (img, rect) = displayImage(docRect: docRect) {
+            ctx.interpolationQuality = .none
+            ctx.draw(img, in: rect)
         }
 
         drawSelection(ctx)
         drawToolOverlay(ctx, docRect: docRect)
+    }
+
+    private struct DisplayKey: Equatable {
+        var version: Int
+        var zoom: CGFloat
+        var origin: CGPoint
+        var visible: CGRect
+        var backing: CGFloat
+    }
+    private var displayCache: (key: DisplayKey, image: CGImage)?
+
+    /// Disegna solo la parte visibile, alla risoluzione dello schermo, partendo da copie ridotte
+    /// dei livelli quando lo zoom è basso. È ciò che rende fluido il programma con immagini grandi.
+    private func displayImage(docRect: CGRect) -> (CGImage, CGRect)? {
+        let vis = docRect.intersection(bounds).integral
+        guard vis.width >= 1, vis.height >= 1 else { return nil }
+        let backing = window?.backingScaleFactor ?? 2
+        let key = DisplayKey(version: doc.contentVersion, zoom: zoom, origin: origin, visible: vis, backing: backing)
+        if let c = displayCache, c.key == key { return (c.image, vis) }
+
+        let p = zoom * backing                      // pixel dello schermo per pixel del documento
+        var level = 0
+        var s: CGFloat = 1
+        while s / 2 >= p && level < 6 { s /= 2; level += 1 }
+        var ci = doc.compositeCI(level: level)
+        if zoom >= 2 { ci = ci.samplingNearest() }
+        let docMinX = (vis.minX - origin.x) / zoom
+        let docMinY = (vis.minY - origin.y) / zoom
+        ci = ci.transformed(by: CGAffineTransform(scaleX: p / s, y: p / s))
+            .transformed(by: CGAffineTransform(translationX: -docMinX * p, y: -docMinY * p))
+        let rect = CGRect(x: 0, y: 0, width: (vis.width * backing).rounded(), height: (vis.height * backing).rounded())
+        guard let img = IU.render(ci, rect: rect) else { return nil }
+        displayCache = (key, img)
+        return (img, vis)
     }
 
     private func drawSelection(_ ctx: CGContext) {
@@ -248,6 +299,8 @@ final class CanvasNSView: NSView {
                 let p = CGMutablePath()
                 p.addLines(between: lassoPoints.map { docToView($0) })
                 dashed(ctx, p)
+            case .text:
+                if case .create = textDrag, r.width > 3 { dashed(ctx, CGPath(rect: r, transform: nil)) }
             case .gradient:
                 ctx.saveGState()
                 ctx.setStrokeColor(CGColor.white); ctx.setLineWidth(2)
@@ -278,6 +331,21 @@ final class CanvasNSView: NSView {
                 ctx.move(to: CGPoint(x: r.minX, y: y)); ctx.addLine(to: CGPoint(x: r.maxX, y: y))
             }
             ctx.strokePath()
+            ctx.restoreGState()
+        }
+
+        if tool == .text || tool == .move, let l = doc.activeLayer, l.kind == .text {
+            let r = l.frame.applying(viewTransform)
+            ctx.saveGState()
+            ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
+            ctx.setLineWidth(1)
+            ctx.stroke(r)
+            if tool == .text {
+                for h in handleRects(for: r) {
+                    ctx.setFillColor(CGColor.white); ctx.fill(h)
+                    ctx.setStrokeColor(CGColor.black); ctx.stroke(h)
+                }
+            }
             ctx.restoreGState()
         }
 
@@ -341,6 +409,7 @@ final class CanvasNSView: NSView {
     }
 
     override func mouseDown(with e: NSEvent) {
+        if doc.tool != .text { endTextEditing() }
         window?.makeFirstResponder(self)
         WebAssistantModel.shared.targetDoc = doc
         guard !doc.isEmpty else { return }
@@ -384,8 +453,7 @@ final class CanvasNSView: NSView {
         case .eyedropper:
             doc.pickColor(at: dp, background: e.modifierFlags.contains(.option))
         case .text:
-            doc.addTextLayer(at: dp)
-            isDragging = false
+            textMouseDown(vp: vp, dp: dp, event: e)
         case .crop:
             doc.cropRect = nil
         case .marquee, .ellipse, .gradient, .hand:
@@ -402,6 +470,7 @@ final class CanvasNSView: NSView {
             origin.y += vp.y - dragStartView.y
             dragStartView = vp
             needsDisplay = true
+            layoutTextEditor()
             return
         }
         dragCurrentDoc = dp
@@ -421,6 +490,8 @@ final class CanvasNSView: NSView {
             pushStroke()
         case .eyedropper:
             doc.pickColor(at: dp, background: e.modifierFlags.contains(.option))
+        case .text:
+            textMouseDragged(dp: dp)
         case .crop:
             let r = CGRect(x: min(dragStartDoc.x, dp.x), y: min(dragStartDoc.y, dp.y),
                            width: abs(dp.x - dragStartDoc.x), height: abs(dp.y - dragStartDoc.y))
@@ -468,6 +539,8 @@ final class CanvasNSView: NSView {
             stroke = nil
         case .gradient:
             if hypot(b.x - a.x, b.y - a.y) > 2 { doc.applyGradient(from: a, to: b) }
+        case .text:
+            textMouseUp(rect: r)
         case .crop:
             if let cr = doc.cropRect, cr.width < 4 || cr.height < 4 { doc.cropRect = nil }
         default:
@@ -476,7 +549,7 @@ final class CanvasNSView: NSView {
     }
 
     private func pushStroke() {
-        guard let img = stroke?.image() else { return }
+        guard let img = stroke?.ciImage() else { return }
         doc.updateStroke(buffer: img, eraser: doc.tool == .eraser, opacity: doc.brushOpacity)
         needsDisplay = true
     }
@@ -491,6 +564,7 @@ final class CanvasNSView: NSView {
             origin.x += e.scrollingDeltaX
             origin.y -= e.scrollingDeltaY
             needsDisplay = true
+            layoutTextEditor()
         }
     }
 
@@ -546,5 +620,191 @@ final class CanvasNSView: NSView {
         } else {
             super.keyUp(with: e)
         }
+    }
+}
+
+// MARK: - Testo sulla tela (come Photoshop)
+
+/// Campo di testo trasparente posato sopra la tela durante la modifica.
+final class CanvasTextView: NSTextView {
+    var onCancel: (() -> Void)?
+    override func cancelOperation(_ sender: Any?) { onCancel?() }
+}
+
+extension CanvasNSView: NSTextViewDelegate {
+
+    /// Maniglie: 0 basso-sx, 1 basso, 2 basso-dx, 3 dx, 4 alto-dx, 5 alto, 6 alto-sx, 7 sx (coordinate vista).
+    fileprivate func handleRects(for r: CGRect) -> [CGRect] {
+        let pts = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.midX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
+                   CGPoint(x: r.maxX, y: r.midY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.midX, y: r.maxY),
+                   CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.minX, y: r.midY)]
+        return pts.map { CGRect(x: $0.x - 4, y: $0.y - 4, width: 8, height: 8) }
+    }
+
+    fileprivate func textMouseDown(vp: CGPoint, dp: CGPoint, event: NSEvent) {
+        let wasEditing = textEditor != nil
+        // Maniglie del testo attivo → ridimensiona il riquadro
+        if let l = doc.activeLayer, l.kind == .text, !l.locked {
+            let r = l.frame.applying(viewTransform)
+            if let h = handleRects(for: r).firstIndex(where: { $0.insetBy(dx: -3, dy: -3).contains(vp) }) {
+                endTextEditing()
+                doc.checkpoint("Ridimensiona testo")
+                textDrag = .resize(handle: h, start: l.frame, id: l.id)
+                return
+            }
+        }
+        // Clic su un testo esistente → modifica
+        if let l = doc.layers.reversed().first(where: { $0.kind == .text && $0.visible && $0.frame.contains(dp) }) {
+            isDragging = false
+            textDrag = .none
+            if l.locked { doc.alert("Il livello «\(l.name)» è bloccato."); return }
+            doc.activeLayerID = l.id
+            beginTextEditing(l.id, selectAll: false)
+            return
+        }
+        endTextEditing()
+        if wasEditing {
+            // Come in Photoshop: il clic fuori conferma il testo, senza crearne uno nuovo.
+            isDragging = false
+            textDrag = .none
+            return
+        }
+        textDrag = .create
+    }
+
+    fileprivate func textMouseDragged(dp: CGPoint) {
+        guard case let .resize(h, start, id) = textDrag else { return }
+        let dx = dp.x - dragStartDoc.x, dy = dp.y - dragStartDoc.y
+        var minX = start.minX, maxX = start.maxX, minY = start.minY, maxY = start.maxY
+        if [0, 6, 7].contains(h) { minX = min(start.minX + dx, maxX - 10) }
+        if [2, 3, 4].contains(h) { maxX = max(start.maxX + dx, minX + 10) }
+        if [0, 1, 2].contains(h) { minY = min(start.minY + dy, maxY - 10) }
+        if [4, 5, 6].contains(h) { maxY = max(start.maxY + dy, minY + 10) }
+        doc.resizeTextBox(id, to: CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY))
+    }
+
+    fileprivate func textMouseUp(rect r: CGRect) {
+        defer { textDrag = .none }
+        switch textDrag {
+        case .create:
+            if r.width > 12 && r.height > 12 {
+                doc.addTextBox(rect: r)
+            } else {
+                doc.addTextLayer(at: dragStartDoc)
+            }
+            if let id = doc.activeLayerID { beginTextEditing(id, selectAll: true) }
+        case .resize(_, _, let id):
+            if doc.activeLayerID == id, doc.tool == .text { beginTextEditing(id, selectAll: false) }
+        case .none:
+            break
+        }
+    }
+
+    func beginTextEditing(_ id: UUID, selectAll: Bool) {
+        if editingID != id { endTextEditing() }
+        guard let l = doc.layers.first(where: { $0.id == id }), let t = l.text else { return }
+        editingID = id
+        doc.editingTextLayerID = id
+        let tv = textEditor ?? CanvasTextView(frame: .zero)
+        tv.isRichText = false
+        tv.importsGraphics = false
+        tv.drawsBackground = false
+        tv.allowsUndo = true
+        tv.isAutomaticQuoteSubstitutionEnabled = false
+        tv.isAutomaticSpellingCorrectionEnabled = false
+        tv.textContainerInset = .zero
+        tv.textContainer?.lineFragmentPadding = 0
+        tv.delegate = self
+        tv.insertionPointColor = .controlAccentColor
+        tv.onCancel = { [weak self] in self?.endTextEditing() }
+        tv.string = t.text
+        textEditor = tv
+        if tv.superview == nil { addSubview(tv) }
+        applyEditorStyle(t)
+        layoutTextEditor()
+        window?.makeFirstResponder(tv)
+        if selectAll { tv.selectAll(nil) } else { tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0)) }
+        needsDisplay = true
+    }
+
+    private func applyEditorStyle(_ t: TextProps) {
+        guard let tv = textEditor else { return }
+        let attrs = TextRenderer.attributes(t, scale: zoom)
+        tv.typingAttributes = attrs
+        let sel = tv.selectedRanges
+        tv.textStorage?.setAttributes(attrs, range: NSRange(location: 0, length: (tv.string as NSString).length))
+        tv.selectedRanges = sel
+        if let p = attrs[.paragraphStyle] as? NSParagraphStyle { tv.defaultParagraphStyle = p }
+    }
+
+    /// Posiziona il campo di testo sopra il livello, con lo zoom attuale.
+    func layoutTextEditor() {
+        guard let tv = textEditor, let id = editingID,
+              let l = doc.layers.first(where: { $0.id == id }), let t = l.text else { return }
+        if t.isBox {
+            let r = l.frame.applying(viewTransform)
+            tv.isHorizontallyResizable = false
+            tv.isVerticallyResizable = false
+            tv.textContainer?.widthTracksTextView = true
+            tv.textContainer?.heightTracksTextView = true
+            tv.frame = r
+        } else {
+            let pad = TextRenderer.pad(t) * zoom
+            let top = l.frame.maxY * zoom + origin.y - pad
+            tv.isHorizontallyResizable = true
+            tv.isVerticallyResizable = true
+            tv.textContainer?.widthTracksTextView = false
+            tv.textContainer?.heightTracksTextView = false
+            tv.textContainer?.containerSize = CGSize(width: 100_000, height: 100_000)
+            tv.layoutManager?.ensureLayout(for: tv.textContainer!)
+            let used = tv.layoutManager?.usedRect(for: tv.textContainer!) ?? .zero
+            let w = max(ceil(used.width) + 4, CGFloat(t.fontSize) * zoom * 0.6)
+            let h = max(ceil(used.height), CGFloat(t.fontSize) * zoom * 1.2)
+            var x = l.frame.minX * zoom + origin.x + pad
+            switch t.align {
+            case .center: x = l.frame.midX * zoom + origin.x - w / 2
+            case .right: x = l.frame.maxX * zoom + origin.x - pad - w
+            default: break
+            }
+            tv.frame = CGRect(x: x, y: top - h, width: w, height: h)
+        }
+    }
+
+    /// Chiamata quando il documento cambia (es. font o allineamento dalla barra delle opzioni).
+    func syncTextEditor() {
+        guard let tv = textEditor, let id = editingID else { return }
+        guard doc.tool == .text, let l = doc.layers.first(where: { $0.id == id }), let t = l.text else {
+            endTextEditing()
+            return
+        }
+        if tv.string != t.text, window?.firstResponder !== tv { tv.string = t.text }
+        applyEditorStyle(t)
+        layoutTextEditor()
+    }
+
+    func textDidChange(_ notification: Notification) {
+        guard let tv = textEditor, let id = editingID else { return }
+        doc.setText(id, tv.string)
+        layoutTextEditor()
+    }
+
+    func endTextEditing() {
+        guard let tv = textEditor else { return }
+        let id = editingID
+        textEditor = nil
+        editingID = nil
+        tv.delegate = nil
+        tv.removeFromSuperview()
+        doc.editingTextLayerID = nil
+        if let id, let l = doc.layers.first(where: { $0.id == id }),
+           (l.text?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // Come in Photoshop: un testo lasciato vuoto viene eliminato.
+            if let i = doc.layerIndex(id), doc.layers.count > 1 {
+                doc.layers.remove(at: i)
+                doc.activeLayerID = doc.layers[max(0, i - 1)].id
+            }
+        }
+        window?.makeFirstResponder(self)
+        needsDisplay = true
     }
 }

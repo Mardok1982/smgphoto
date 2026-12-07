@@ -108,40 +108,38 @@ struct AdjustmentSettings: Codable, Equatable {
     var isIdentity: Bool { self == AdjustmentSettings() }
 }
 
-// MARK: - Effetti di livello
-
-struct ShadowEffect: Codable, Equatable {
-    var enabled = false
-    var color = RGBAColor.black
-    var opacity = 0.6
-    var angle = 120.0
-    var distance = 12.0
-    var blur = 12.0
-}
-
-struct StrokeEffect: Codable, Equatable {
-    var enabled = false
-    var color = RGBAColor.white
-    var size = 4.0
-    var opacity = 1.0
-}
-
-struct GlowEffect: Codable, Equatable {
-    var enabled = false
-    var color = RGBAColor(r: 1, g: 0.9, b: 0.5)
-    var size = 20.0
-    var opacity = 0.75
-}
-
-struct LayerEffects: Codable, Equatable {
-    var shadow = ShadowEffect()
-    var stroke = StrokeEffect()
-    var glow = GlowEffect()
-    var any: Bool { shadow.enabled || stroke.enabled || glow.enabled }
-}
-
 // MARK: - Testo
 
+enum TextAlign: String, Codable, CaseIterable, Identifiable {
+    case left, center, right, justify
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .left: "Allinea a sinistra"
+        case .center: "Centra"
+        case .right: "Allinea a destra"
+        case .justify: "Giustifica"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .left: "text.alignleft"
+        case .center: "text.aligncenter"
+        case .right: "text.alignright"
+        case .justify: "text.justify"
+        }
+    }
+    var ns: NSTextAlignment {
+        switch self {
+        case .left: .left
+        case .center: .center
+        case .right: .right
+        case .justify: .justified
+        }
+    }
+}
+
+/// Testo "punto" (boxWidth nil: una riga che cresce) oppure testo in un riquadro che va a capo da solo.
 struct TextProps: Codable, Equatable {
     var text: String = "Testo"
     var fontFamily: String = "Helvetica Neue"
@@ -149,6 +147,26 @@ struct TextProps: Codable, Equatable {
     var italic: Bool = false
     var fontSize: Double = 72
     var color: RGBAColor = .black
+    var align: TextAlign = .left
+    var lineSpacing: Double = 1.0      // interlinea (multiplo)
+    var tracking: Double = 0           // spaziatura in millesimi di em, come Photoshop
+    var boxWidth: Double? = nil
+    var boxHeight: Double? = nil
+
+    var isBox: Bool { boxWidth != nil && boxHeight != nil }
+}
+
+extension TextProps {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = TextProps()
+        self.init(text: c.v(.text, d.text), fontFamily: c.v(.fontFamily, d.fontFamily), bold: c.v(.bold, d.bold),
+                  italic: c.v(.italic, d.italic), fontSize: c.v(.fontSize, d.fontSize), color: c.v(.color, d.color),
+                  align: c.v(.align, d.align), lineSpacing: c.v(.lineSpacing, d.lineSpacing),
+                  tracking: c.v(.tracking, d.tracking),
+                  boxWidth: (try? c.decodeIfPresent(Double.self, forKey: .boxWidth)) ?? nil,
+                  boxHeight: (try? c.decodeIfPresent(Double.self, forKey: .boxHeight)) ?? nil)
+    }
 }
 
 // MARK: - Livello
