@@ -11,6 +11,12 @@ struct SMGPhotoApp: App {
         }
         .commands { AppCommands() }
 
+        Window("ChatGPT e Claude", id: "web-assistant") {
+            WebAssistantView()
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 900, height: 820)
+
         Settings {
             SettingsView()
         }

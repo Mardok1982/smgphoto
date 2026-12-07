@@ -206,6 +206,7 @@ struct EffectsPanel: View {
 
 struct AIPanel: View {
     @ObservedObject var doc: EditorDocument
+    @Environment(\.openWindow) private var openWindow
     @State private var genPrompt = ""
     @State private var genSize = "1024x1024"
     @State private var genQuality = "high"
@@ -226,15 +227,25 @@ struct AIPanel: View {
                 .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
             }
 
-            GroupBox("Senza API · usa il tuo abbonamento") {
+            GroupBox("ChatGPT e Claude · il tuo abbonamento") {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Copia l'immagine (o la selezione), lavora nell'app di ChatGPT o Claude e poi incolla qui il risultato con ⌘V: arriva come nuovo livello. Nessun costo aggiuntivo.")
+                    Text("Si aprono dentro SMGPhoto: accedi una volta e usi il tuo abbonamento, anche per creare immagini. Quello che scarichi o copi dalla chat arriva qui come nuovo livello.")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
-                        Button("Copia e apri ChatGPT") { doc.handOff(to: .chatGPT) }
-                        Button("Copia e apri Claude") { doc.handOff(to: .claude) }
+                        Button {
+                            WebAssistantModel.shared.open(.chatGPT, for: doc)
+                            openWindow(id: "web-assistant")
+                        } label: { Label("Apri ChatGPT", systemImage: "bubble.left.and.text.bubble.right") }
+                        Button {
+                            WebAssistantModel.shared.open(.claude, for: doc)
+                            openWindow(id: "web-assistant")
+                        } label: { Label("Apri Claude", systemImage: "bubble.left.and.text.bubble.right") }
                     }
-                    Button("Incolla risultato come livello") { doc.paste() }
+                    Button("Invia l'immagine alla chat") {
+                        WebAssistantModel.shared.open(WebAssistantModel.shared.service, for: doc)
+                        WebAssistantModel.shared.copyDocumentImage()
+                        openWindow(id: "web-assistant")
+                    }
                 }
                 .controlSize(.small)
             }
@@ -269,12 +280,13 @@ struct AIPanel: View {
                     }
                     Divider()
                     Button {
-                        doc.generateOnWeb(prompt: genPrompt, size: genSize)
+                        WebAssistantModel.shared.open(.chatGPT, prompt: doc.webPrompt(genPrompt, size: genSize), for: doc)
+                        openWindow(id: "web-assistant")
                     } label: {
-                        Label("Genera nel web con il tuo abbonamento", systemImage: "safari")
+                        Label("Genera con il tuo abbonamento ChatGPT", systemImage: "sparkles.rectangle.stack")
                             .frame(maxWidth: .infinity)
                     }
-                    Text("Gratis: si apre ChatGPT con il prompt già scritto. Quando l'immagine è pronta fai clic destro ▸ Copia immagine e torna qui: arriva da sola come nuovo livello. Il pulsante «Genera» invece usa le API (a pagamento).")
+                    Text("Gratis: si apre ChatGPT dentro SMGPhoto con il prompt già scritto. Quando l'immagine è pronta premi «Scarica» (o clic destro ▸ Copia immagine): arriva qui come nuovo livello. Il pulsante «Genera» invece usa le API (a pagamento).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .controlSize(.small)

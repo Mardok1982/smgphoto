@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 struct EditorWindow: View {
     @StateObject private var doc: EditorDocument
@@ -32,7 +33,10 @@ struct EditorWindow: View {
         .overlay {
             if let b = doc.busy { BusyOverlay(text: b) }
         }
-        .onAppear { handleQueuedOpens() }
+        .onAppear {
+            handleQueuedOpens()
+            if WebAssistantModel.shared.targetDoc == nil { WebAssistantModel.shared.targetDoc = doc }
+        }
         .onReceive(DocumentStore.shared.openRequests) { _ in handleQueuedOpens() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             doc.checkWebImport()
@@ -133,7 +137,7 @@ struct EditorView: View {
                     .background(Color(nsColor: NSColor(calibratedWhite: 0.17, alpha: 1)))
                 Divider()
                 CanvasRepresentable(doc: doc)
-                    .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                    .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
                         importDropped(providers)
                         return true
                     }
@@ -150,7 +154,17 @@ struct EditorView: View {
     }
 
     private func importDropped(_ providers: [NSItemProvider]) {
-        for p in providers {
+        for p in providers where !p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            _ = p.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                guard let data else { return }
+                Task { @MainActor in
+                    guard let img = IU.loadImage(data: data) else { return }
+                    doc.checkpoint("Trascina immagine")
+                    doc.addImageLayer(img, name: "Immagine trascinata", fitToCanvas: true)
+                }
+            }
+        }
+        for p in providers where p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             _ = p.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
                 Task { @MainActor in

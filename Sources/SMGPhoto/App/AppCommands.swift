@@ -120,6 +120,16 @@ struct AppCommands: Commands {
         }
 
         CommandMenu("AI") {
+            Button("Apri ChatGPT (abbonamento)") {
+                WebAssistantModel.shared.open(.chatGPT, for: doc)
+                openWindow(id: "web-assistant")
+            }
+            .keyboardShortcut("g", modifiers: [.command, .shift])
+            Button("Apri Claude (abbonamento)") {
+                WebAssistantModel.shared.open(.claude, for: doc)
+                openWindow(id: "web-assistant")
+            }
+            Divider()
             Button("Genera immagine (ChatGPT)…") { doc?.sideTab = .ai }
             Button("Riempimento generativo (ChatGPT)…") { doc?.sideTab = .ai }
             Button("Upscaling AI…") { doc?.activeSheet = .upscale }

@@ -59,6 +59,18 @@ extension EditorDocument {
         NSWorkspace.shared.open(comps.url ?? ChatApp.chatGPT.url)
     }
 
+    /// Prompt per ChatGPT con il formato richiesto.
+    func webPrompt(_ prompt: String, size: String) -> String {
+        let p = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let format: String
+        switch size {
+        case "1536x1024": format = "orizzontale (3:2)"
+        case "1024x1536": format = "verticale (2:3)"
+        default: format = "quadrato (1:1)"
+        }
+        return p.isEmpty ? "" : "Crea un'immagine in formato \(format): \(p)"
+    }
+
     /// Chiamata quando SMGPhoto torna in primo piano: se negli appunti c'è una nuova immagine, la importa.
     func checkWebImport() {
         guard awaitingWebImage else { return }

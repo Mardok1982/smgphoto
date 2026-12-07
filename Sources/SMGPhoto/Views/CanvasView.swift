@@ -342,6 +342,7 @@ final class CanvasNSView: NSView {
 
     override func mouseDown(with e: NSEvent) {
         window?.makeFirstResponder(self)
+        WebAssistantModel.shared.targetDoc = doc
         guard !doc.isEmpty else { return }
         let vp = loc(e), dp = viewToDoc(vp)
         dragStartView = vp
