@@ -14,6 +14,12 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/SMGPhoto" "$APP/Contents/MacOS/SMGPhoto"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 
+# Modelli di upscaling (Real-ESRGAN → Core ML compilato)
+for m in Support/Models/*.mlpackage; do
+  xcrun coremlcompiler compile "$m" "$APP/Contents/Resources/" >/dev/null
+done
+cp Support/Models/LICENSE-Real-ESRGAN.txt "$APP/Contents/Resources/"
+
 # Icona
 ICONSET=build/AppIcon.iconset
 mkdir -p "$ICONSET"

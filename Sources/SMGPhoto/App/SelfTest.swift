@@ -107,6 +107,25 @@ enum SelfTest {
                                         focus: CGRect(x: 3500, y: 1000, width: 300, height: 300))
         check(cr.maxX <= 4000 && cr.minX >= 0 && cr.contains(CGPoint(x: 3650, y: 1150)), "ritaglio intelligente segue il soggetto")
 
+        // Upscaling AI sul Mac (Real-ESRGAN)
+        if LocalUpscaler.isAvailable {
+            let src = IU.resampleCG(flat, width: 120, height: 90)!
+            for q in LocalUpscaler.Quality.allCases {
+                let t0 = Date()
+                do {
+                    let up = try LocalUpscaler.upscale(src, factor: 2, quality: q) { _ in }
+                    check(up.width == 240 && up.height == 180,
+                          "upscaling AI \(q.title) 2× in \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+                    let c = IU.sample(up, at: CGPoint(x: 120, y: 90))
+                    check(c != nil, "upscaling AI \(q.title): immagine valida")
+                } catch {
+                    check(false, "upscaling AI \(q.title): \(error.localizedDescription)")
+                }
+            }
+        } else {
+            check(false, "modelli di upscaling inclusi nell'app")
+        }
+
         // Trasformazioni del documento
         doc.transformCanvas(.rotateCW)
         check(doc.canvasSize == CGSize(width: 300, height: 400), "ruota 90°")

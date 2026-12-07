@@ -148,13 +148,38 @@ extension EditorDocument {
         }
     }
 
-    func upscale(factor: Double, method: UpscaleMethod) {
+    func upscale(factor: Double, method: UpscaleMethod, quality: LocalUpscaler.Quality = .high) {
         guard !isEmpty else { return }
         let newW = Int((canvasSize.width * factor).rounded())
         let newH = Int((canvasSize.height * factor).rounded())
         guard newW <= 30000, newH <= 30000 else { alert("Il risultato sarebbe troppo grande (massimo 30.000 px per lato)."); return }
 
         switch method {
+        case .localAI:
+            guard let full = flattenedImage() else { return }
+            busy = "Upscaling AI sul Mac… 0%"
+            let f = factor
+            let dpiNow = dpi
+            Task.detached(priority: .userInitiated) {
+                do {
+                    let big = try LocalUpscaler.upscale(full, factor: f, quality: quality) { p in
+                        Task { @MainActor in self.busy = "Upscaling AI sul Mac… \(Int(p * 100))%" }
+                    }
+                    await MainActor.run {
+                        self.busy = nil
+                        self.resizeImage(width: big.width, height: big.height, dpi: dpiNow)
+                        self.checkpoint("Upscaling AI")
+                        let l = Layer(name: "Upscaling AI", image: big)
+                        self.layers.append(l)
+                        self.activeLayerID = l.id
+                    }
+                } catch {
+                    await MainActor.run {
+                        self.busy = nil
+                        self.alert(error.localizedDescription)
+                    }
+                }
+            }
         case .classic:
             resizeImage(width: newW, height: newH, dpi: dpi)
         case .ai:

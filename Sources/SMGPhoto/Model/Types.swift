@@ -300,12 +300,13 @@ enum SideTab: String, CaseIterable, Identifiable {
 enum CanvasTransform { case rotateCW, rotateCCW, rotate180, flipH, flipV }
 
 enum UpscaleMethod: String, CaseIterable, Identifiable {
-    case classic, ai
+    case localAI, classic, ai
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .classic: "Classico (Lanczos, sul Mac)"
-        case .ai: "AI (ChatGPT)"
+        case .localAI: "AI sul Mac · Real-ESRGAN (gratis)"
+        case .classic: "Classico (Lanczos)"
+        case .ai: "AI ChatGPT (API a pagamento)"
         }
     }
 }

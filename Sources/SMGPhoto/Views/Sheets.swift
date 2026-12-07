@@ -208,11 +208,12 @@ struct TransformSheet: View {
 struct UpscaleSheet: View {
     @ObservedObject var doc: EditorDocument
     @State private var factor = 2.0
-    @State private var method: UpscaleMethod = .classic
+    @State private var method: UpscaleMethod = LocalUpscaler.isAvailable ? .localAI : .classic
+    @State private var quality: LocalUpscaler.Quality = .high
 
     var body: some View {
         SheetFrame(title: "Upscaling", confirm: "Aumenta risoluzione",
-                   onConfirm: { doc.upscale(factor: factor, method: method) }) {
+                   onConfirm: { doc.upscale(factor: factor, method: method, quality: quality) }) {
             Picker("Fattore", selection: $factor) {
                 Text("1,5×").tag(1.5)
                 Text("2×").tag(2.0)
@@ -224,9 +225,21 @@ struct UpscaleSheet: View {
                 ForEach(UpscaleMethod.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.radioGroup)
+            if method == .localAI {
+                Picker("Modello", selection: $quality) {
+                    ForEach(LocalUpscaler.Quality.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                if !LocalUpscaler.isAvailable {
+                    Text("Modello non trovato: funziona nell'app compilata, non avviando da Xcode.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            }
             Text(String(format: "Risultato: %d × %d px",
                         Int(doc.canvasSize.width * factor), Int(doc.canvasSize.height * factor)))
-            Text(method == .classic
+            Text(method == .localAI
+                 ? "Real-ESRGAN ricostruisce i dettagli direttamente sul Mac, senza internet e senza costi. Il risultato va su un nuovo livello sopra l'originale (ingrandito). Su immagini grandi può richiedere qualche minuto."
+                 : method == .classic
                  ? "Ingrandisce tutti i livelli con il filtro Lanczos, sul Mac. Fedele all'originale, ma non inventa dettagli."
                  : "ChatGPT ridisegna l'immagine con più dettagli, poi viene portata alla dimensione finale e messa su un nuovo livello sopra l'originale. Rende meglio su immagini fino a ~1500 px; può cambiare piccoli particolari.")
                 .font(.caption).foregroundStyle(.secondary)
