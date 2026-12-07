@@ -30,7 +30,19 @@ Selezioni con aggiungi (⇧), sottrai (⌥), interseca (⇧⌥) e sfumatura del 
 saturazione, vividezza, temperatura, tinta, tonalità, seppia, bianco e nero, negativo, nitidezza,
 riduzione rumore, sfocatura, vignettatura.
 
-**Effetti di livello**: ombra esterna, traccia (contorno), bagliore esterno.
+**Stili di livello** (come Photoshop, ognuno con il suo metodo di fusione): ombra esterna e interna, bagliore esterno
+e interno, smusso ed effetto rilievo, sovrapposizione colore e sfumatura, traccia esterna/interna/al centro, più
+alcuni stili predefiniti (Neon, Adesivo, Oro…).
+
+**Testo**: clic per una riga, trascina per un'area di testo che va a capo; si scrive direttamente sull'immagine,
+le maniglie ridimensionano l'area; allineamento a sinistra, centro, destra e giustificato, interlinea, spaziatura.
+
+**Gabbia di trasformazione** (strumento Sposta o ⌘T): maniglie per ingrandire/ridurre (proporzionale, ⇧ libero,
+⌥ dal centro), rotazione trascinando fuori dagli angoli (⇧ a scatti di 15°), **Prospettiva** e **Distorci**
+(o ⌘ su un angolo). Invio applica, Esc annulla.
+
+**Allinea e distribuisci**: a sinistra, centro, destra, alto, metà, basso rispetto al quadro, alla selezione o ai
+livelli selezionati (⌘ clic nel pannello Livelli per selezionarne più di uno).
 
 **Immagine**: dimensione immagine, dimensione quadro, rotazioni, riflessioni, ritaglio, trasforma livello (⌘T).
 
@@ -47,7 +59,8 @@ che oggi sono sostituiti dall'AI.
 | Selezione soggetto, rimozione sfondo | Apple Vision, sul Mac | gratis, anche offline |
 | Genera nel web / Copia e apri ChatGPT o Claude | il tuo abbonamento, nel browser | nessun costo in più |
 | Migliora prompt, analizza immagine, auto-regolazione con «Continua con ChatGPT» | il tuo piano ChatGPT Plus/Pro, senza API key | nessun costo in più (limiti del piano) |
-| Genera immagine, riempimento generativo, upscaling AI | API di OpenAI (GPT Image) | a consumo |
+| Upscaling AI (Real-ESRGAN) | sul Mac, con Core ML | gratis, anche offline |
+| Genera immagine, riempimento generativo, upscaling via ChatGPT | API di OpenAI (GPT Image) | a consumo |
 | Migliora prompt, analizza immagine, auto-regolazione | API di Anthropic (Claude) | a consumo |
 
 Le chiavi API si inseriscono in **SMGPhoto ▸ Impostazioni** (⌘,) e restano nel Portachiavi del Mac.
