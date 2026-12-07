@@ -19,6 +19,7 @@ struct EditorWindow: View {
             }
         }
         .frame(minWidth: 1050, minHeight: 680)
+        .background(WindowConfigurator(doc: doc))
         .focusedSceneObject(doc)
         .navigationTitle(doc.isEmpty ? "SMGPhoto" : doc.displayName + (doc.isDirty ? " — modificato" : ""))
         .sheet(item: $doc.activeSheet) { kind in
@@ -34,6 +35,7 @@ struct EditorWindow: View {
             if let b = doc.busy { BusyOverlay(text: b) }
         }
         .onAppear {
+            DocumentStore.shared.trackOpen(doc)
             handleQueuedOpens()
             if WebAssistantModel.shared.targetDoc == nil { WebAssistantModel.shared.targetDoc = doc }
         }

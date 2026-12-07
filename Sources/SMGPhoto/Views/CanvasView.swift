@@ -110,6 +110,8 @@ final class CanvasNSView: NSView {
     private var textDrag: TextDrag = .none
     private var textEditor: CanvasTextView?
     private var editingID: UUID?
+    private var appliedStyle: TextProps?
+    private var pendingTextWork: DispatchWorkItem?
 
     init(doc: EditorDocument) {
         self.doc = doc
@@ -758,6 +760,9 @@ extension CanvasNSView: NSTextViewDelegate {
         textEditor = tv
         if tv.superview == nil { addSubview(tv) }
         applyEditorStyle(t)
+        var styleOnly = t
+        styleOnly.text = ""
+        appliedStyle = styleOnly
         layoutTextEditor()
         window?.makeFirstResponder(tv)
         if selectAll { tv.selectAll(nil) } else { tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0)) }
@@ -814,19 +819,41 @@ extension CanvasNSView: NSTextViewDelegate {
             endTextEditing()
             return
         }
-        if tv.string != t.text, window?.firstResponder !== tv { tv.string = t.text }
-        applyEditorStyle(t)
+        if tv.string != t.text, window?.firstResponder !== tv, pendingTextWork == nil { tv.string = t.text }
+        // Riapplica lo stile solo se è cambiato qualcosa oltre al testo (font, colore, allineamento…).
+        var styleOnly = t
+        styleOnly.text = ""
+        if styleOnly != appliedStyle {
+            applyEditorStyle(t)
+            appliedStyle = styleOnly
+        }
         layoutTextEditor()
     }
 
+    /// Mentre scrivi il testo si vede subito nel campo sulla tela; il livello viene aggiornato
+    /// solo dopo una breve pausa, così la scrittura resta fluida.
     func textDidChange(_ notification: Notification) {
+        guard textEditor != nil, editingID != nil else { return }
+        layoutTextEditor()
+        pendingTextWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.flushPendingText() }
+        }
+        pendingTextWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    private func flushPendingText() {
+        pendingTextWork?.cancel()
+        pendingTextWork = nil
         guard let tv = textEditor, let id = editingID else { return }
         doc.setText(id, tv.string)
-        layoutTextEditor()
     }
 
     func endTextEditing() {
         guard let tv = textEditor else { return }
+        flushPendingText()
+        appliedStyle = nil
         let id = editingID
         textEditor = nil
         editingID = nil

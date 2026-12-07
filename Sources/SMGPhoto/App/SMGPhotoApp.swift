@@ -26,7 +26,16 @@ struct SMGPhotoApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        NSWindow.allowsAutomaticWindowTabbing = true
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// ⌘Q: chiede di salvare i documenti modificati.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        for doc in DocumentStore.shared.openDocuments where doc.isDirty && !doc.isEmpty {
+            if !doc.confirmClose() { return .terminateCancel }
+        }
+        return .terminateNow
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -38,6 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 final class DocumentStore {
     static let shared = DocumentStore()
     private var pending: [UUID: EditorDocument] = [:]
+    private var open = NSHashTable<EditorDocument>.weakObjects()
+
+    func trackOpen(_ d: EditorDocument) { open.add(d) }
+    var openDocuments: [EditorDocument] { open.allObjects }
     private var queue: [URL] = []
     let openRequests = PassthroughSubject<Void, Never>()
 
@@ -129,5 +142,81 @@ enum Entry {
             exit(ok ? 0 : 1)
         }
         SMGPhotoApp.main()
+    }
+}
+
+/// Accesso alla finestra di un documento: schede come Photoshop e conferma prima di chiudere.
+struct WindowConfigurator: NSViewRepresentable {
+    let doc: EditorDocument
+
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { configure(v.window) }
+        }
+        return v
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        let dirty = doc.isDirty && !doc.isEmpty
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard let w = nsView.window else { return }
+                if w.isDocumentEdited != dirty { w.isDocumentEdited = dirty }
+                if !(w.delegate is CloseGuard) { configure(w) }
+            }
+        }
+    }
+
+    private func configure(_ window: NSWindow?) {
+        guard let w = window else { return }
+        let firstTime = w.tabbingIdentifier != "SMGPhotoDocument"
+        w.tabbingMode = .preferred
+        w.tabbingIdentifier = "SMGPhotoDocument"
+        if firstTime {
+            // Come Photoshop: ogni nuovo documento si apre come scheda della finestra già aperta.
+            if let other = NSApp.windows.first(where: { $0 !== w && $0.isVisible && $0.tabbingIdentifier == "SMGPhotoDocument" }),
+               !(other.tabbedWindows?.contains(w) ?? false) {
+                other.addTabbedWindow(w, ordered: .above)
+                w.makeKeyAndOrderFront(nil)
+            }
+            // Barra delle schede sempre visibile.
+            if let group = w.tabGroup, !group.isTabBarVisible { w.toggleTabBar(nil) }
+        }
+        if !(w.delegate is CloseGuard) {
+            let guardian = CloseGuard(doc: doc, original: w.delegate)
+            objc_setAssociatedObject(w, &CloseGuard.key, guardian, .OBJC_ASSOCIATION_RETAIN)
+            w.delegate = guardian
+        }
+    }
+}
+
+/// Si mette davanti al delegato della finestra creato da SwiftUI: chiede di salvare e poi inoltra tutto il resto.
+final class CloseGuard: NSObject, NSWindowDelegate {
+    nonisolated(unsafe) static var key = 0
+    weak var doc: EditorDocument?
+    weak var original: NSWindowDelegate?
+
+    init(doc: EditorDocument, original: NSWindowDelegate?) {
+        self.doc = doc
+        self.original = original
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        let ok: Bool = MainActor.assumeIsolated {
+            guard let d = doc, d.isDirty, !d.isEmpty else { return true }
+            return d.confirmClose()
+        }
+        if !ok { return false }
+        return original?.windowShouldClose?(sender) ?? true
+    }
+
+    override func responds(to aSelector: Selector!) -> Bool {
+        super.responds(to: aSelector) || (original?.responds(to: aSelector) ?? false)
+    }
+
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        if let o = original, o.responds(to: aSelector) { return o }
+        return super.forwardingTarget(for: aSelector)
     }
 }

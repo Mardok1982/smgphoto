@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 @MainActor
 struct AppCommands: Commands {
@@ -22,6 +23,13 @@ struct AppCommands: Commands {
         }
 
         CommandGroup(replacing: .saveItem) {
+            Button("Chiudi") { NSApp.keyWindow?.performClose(nil) }
+                .keyboardShortcut("w")
+            Button("Chiudi tutto") {
+                for w in NSApp.windows where w.isVisible && w.tabbingIdentifier == "SMGPhotoDocument" { w.performClose(nil) }
+            }
+            .keyboardShortcut("w", modifiers: [.command, .option])
+            Divider()
             Button("Salva") { doc?.save(as: false) }
                 .keyboardShortcut("s")
                 .disabled(noDoc)

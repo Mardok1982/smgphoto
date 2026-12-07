@@ -890,6 +890,25 @@ final class EditorDocument: ObservableObject, Identifiable {
         }
     }
 
+    /// Chiede se salvare le modifiche. Restituisce false se l'utente annulla.
+    func confirmClose() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Vuoi salvare le modifiche a «\(displayName)»?"
+        alert.informativeText = "Se non salvi, le modifiche andranno perse."
+        alert.addButton(withTitle: "Salva")
+        alert.addButton(withTitle: "Annulla")
+        alert.addButton(withTitle: "Non salvare")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            save(as: false)
+            return !isDirty
+        case .alertThirdButtonReturn:
+            return true
+        default:
+            return false
+        }
+    }
+
     func importAsLayer() {
         guard !isEmpty else { return }
         let panel = NSOpenPanel()
