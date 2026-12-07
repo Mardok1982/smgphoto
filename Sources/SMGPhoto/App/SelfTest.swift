@@ -36,7 +36,7 @@ enum SelfTest {
             d.addTextLayer(at: CGPoint(x: 60, y: 150))
             d.updateText { $0.text = "SMG Photo"; $0.fontSize = 150; $0.color = RGBAColor(r: 0.2, g: 0.45, b: 0.95) }
             d.editActive("fx") { apply(&$0.effects) }
-            if let img = d.flattenedImage(), let png = IU.png(img) { try? png.write(to: dir.appendingPathComponent(name + ".png")) }
+            if let img = d.flattenedImage() { save(img, name, dir) }
         }
         let d = EditorDocument()
         d.newDocument(width: 900, height: 420, dpi: 72, background: .white)
@@ -45,7 +45,21 @@ enum SelfTest {
             d.addTextBox(rect: CGRect(x: 20 + i * 220, y: 40, width: 200, height: 340))
             d.updateText { $0.text = a.title.uppercased() + "\n" + lorem; $0.align = a; $0.fontSize = 20; $0.bold = false; $0.color = .black }
         }
-        if let img = d.flattenedImage(), let png = IU.png(img) { try? png.write(to: dir.appendingPathComponent("11-testo-allineamenti.png")) }
+        if let img = d.flattenedImage() { save(img, "11-testo-allineamenti", dir) }
+    }
+
+    /// Salva il PNG e lo stampa anche nel registro (JPEG in base64, a pezzi) per poterlo vedere da remoto.
+    private static func save(_ img: CGImage, _ name: String, _ dir: URL) {
+        if let png = IU.png(img) { try? png.write(to: dir.appendingPathComponent(name + ".png")) }
+        guard ProcessInfo.processInfo.environment["SMG_SAMPLES_LOG"] != nil, let jpg = IU.jpeg(img, quality: 0.8) else { return }
+        let b64 = jpg.base64EncodedString()
+        var i = b64.startIndex
+        var n = 0
+        while i < b64.endIndex {
+            let j = b64.index(i, offsetBy: 3000, limitedBy: b64.endIndex) ?? b64.endIndex
+            print("SAMPLE \(name) \(n) \(b64[i..<j])")
+            i = j; n += 1
+        }
     }
 
     static func run() -> Bool {
