@@ -12,6 +12,42 @@ enum SelfTest {
         if !cond { failures += 1 }
     }
 
+    /// Immagini di prova degli stili e del testo (per controllarle a occhio).
+    static func writeSamples(to dir: URL) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let styles: [(String, (inout LayerEffects) -> Void)] = [
+            ("01-ombra-esterna", { $0.dropShadow.enabled = true; $0.dropShadow.distance = 14; $0.dropShadow.size = 16 }),
+            ("02-ombra-interna", { $0.innerShadow.enabled = true; $0.innerShadow.distance = 8; $0.innerShadow.size = 10; $0.innerShadow.opacity = 0.8 }),
+            ("03-bagliore-esterno", { $0.outerGlow.enabled = true; $0.outerGlow.size = 30; $0.outerGlow.color = RGBAColor(r: 1, g: 0.8, b: 0.1) }),
+            ("04-bagliore-interno", { $0.innerGlow.enabled = true; $0.innerGlow.size = 14; $0.innerGlow.color = .white }),
+            ("05-smusso", { $0.bevel.enabled = true; $0.bevel.size = 12 }),
+            ("06-sovrapp-colore", { $0.colorOverlay.enabled = true }),
+            ("07-sovrapp-sfumatura", { $0.gradientOverlay.enabled = true; $0.gradientOverlay.color1 = RGBAColor(r: 0.55, g: 0.38, b: 0.08); $0.gradientOverlay.color2 = RGBAColor(r: 1, g: 0.87, b: 0.45) }),
+            ("08-traccia-esterna", { $0.stroke.enabled = true; $0.stroke.size = 8; $0.stroke.color = RGBAColor(r: 0.1, g: 0.1, b: 0.1) }),
+            ("09-traccia-interna", { $0.stroke.enabled = true; $0.stroke.size = 8; $0.stroke.position = .inside; $0.stroke.color = .white }),
+            ("10-tutti", {
+                $0.dropShadow.enabled = true; $0.bevel.enabled = true; $0.gradientOverlay.enabled = true
+                $0.gradientOverlay.color1 = RGBAColor(r: 0.55, g: 0.38, b: 0.08); $0.gradientOverlay.color2 = RGBAColor(r: 1, g: 0.87, b: 0.45)
+                $0.stroke.enabled = true; $0.stroke.size = 4; $0.stroke.color = RGBAColor(r: 0.3, g: 0.2, b: 0.05) })
+        ]
+        for (name, apply) in styles {
+            let d = EditorDocument()
+            d.newDocument(width: 700, height: 300, dpi: 72, background: RGBAColor(r: 0.85, g: 0.88, b: 0.92))
+            d.addTextLayer(at: CGPoint(x: 60, y: 150))
+            d.updateText { $0.text = "SMG Photo"; $0.fontSize = 150; $0.color = RGBAColor(r: 0.2, g: 0.45, b: 0.95) }
+            d.editActive("fx") { apply(&$0.effects) }
+            if let img = d.flattenedImage(), let png = IU.png(img) { try? png.write(to: dir.appendingPathComponent(name + ".png")) }
+        }
+        let d = EditorDocument()
+        d.newDocument(width: 900, height: 420, dpi: 72, background: .white)
+        let lorem = "Il riquadro di testo va a capo da solo e si può allineare a sinistra, al centro, a destra oppure giustificare come in Photoshop."
+        for (i, a) in TextAlign.allCases.enumerated() {
+            d.addTextBox(rect: CGRect(x: 20 + i * 220, y: 40, width: 200, height: 340))
+            d.updateText { $0.text = a.title.uppercased() + "\n" + lorem; $0.align = a; $0.fontSize = 20; $0.bold = false; $0.color = .black }
+        }
+        if let img = d.flattenedImage(), let png = IU.png(img) { try? png.write(to: dir.appendingPathComponent("11-testo-allineamenti.png")) }
+    }
+
     static func run() -> Bool {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("smgphoto-selftest-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -169,6 +205,8 @@ enum SelfTest {
         } catch {
             print("NOTE selezione soggetto non disponibile su questa macchina: \(error.localizedDescription)")
         }
+
+        if let outDir = ProcessInfo.processInfo.environment["SMG_SAMPLES"] { writeSamples(to: URL(fileURLWithPath: outDir)) }
 
         try? FileManager.default.removeItem(at: tmp)
         print(failures == 0 ? "TUTTI I CONTROLLI SUPERATI" : "\(failures) CONTROLLI FALLITI")

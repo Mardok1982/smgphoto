@@ -20,4 +20,9 @@ jobs:
           name: SMGPhoto-macOS
           path: build/SMGPhoto-macOS.zip
       - name: Controlli automatici
-        run: build/SMGPhoto.app/Contents/MacOS/SMGPhoto --selftest
+        run: SMG_SAMPLES=build/samples build/SMGPhoto.app/Contents/MacOS/SMGPhoto --selftest
+      - name: Immagini di prova
+        uses: actions/upload-artifact@v4
+        with:
+          name: immagini-di-prova
+          path: build/samples
