@@ -46,11 +46,22 @@ che oggi sono sostituiti dall'AI.
 |---|---|---|
 | Selezione soggetto, rimozione sfondo | Apple Vision, sul Mac | gratis, anche offline |
 | Genera nel web / Copia e apri ChatGPT o Claude | il tuo abbonamento, nel browser | nessun costo in più |
+| Migliora prompt, analizza immagine, auto-regolazione con «Continua con ChatGPT» | il tuo piano ChatGPT Plus/Pro, senza API key | nessun costo in più (limiti del piano) |
 | Genera immagine, riempimento generativo, upscaling AI | API di OpenAI (GPT Image) | a consumo |
 | Migliora prompt, analizza immagine, auto-regolazione | API di Anthropic (Claude) | a consumo |
 
 Le chiavi API si inseriscono in **SMGPhoto ▸ Impostazioni** (⌘,) e restano nel Portachiavi del Mac.
 Nelle stesse impostazioni puoi cambiare il nome del modello (predefiniti: `gpt-image-2` e `claude-sonnet-5-5`).
+
+### Continua con ChatGPT (senza API key)
+In **Impostazioni** premi «Continua con ChatGPT»: si apre il browser, accedi e consenti a SMGPhoto di usare il tuo piano.
+Da quel momento prompt, analisi e auto-regolazione passano dal tuo abbonamento Plus/Pro.
+OpenAI in questa modalità **non** consente la generazione/modifica di immagini: per quelle usa «Genera nel web» oppure le API.
+
+### Formati social
+**File ▸ Declina per i social…** (⇧⌘K) crea in un colpo le versioni per Instagram, Facebook, X, LinkedIn, YouTube,
+TikTok, Pinterest, WhatsApp e Threads: ritaglio intelligente centrato sul soggetto (Apple Vision), oppure immagine
+intera con sfondo sfocato o a colore. Esporta tutto in una cartella o apri un formato come nuovo documento da ritoccare.
 
 ### Senza API (con l'abbonamento)
 - **Genera nel web**: scrivi il prompt nel pannello AI e premi «Genera nel web con il tuo abbonamento».
