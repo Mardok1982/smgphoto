@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct SettingsView: View {
     @State private var openAIKey = Keychain.get("openai") ?? ""
@@ -89,6 +90,7 @@ struct LocalModelSection: View {
                 HStack {
                     Label("Modello installato (\(local.sizeOnDisk))", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     Spacer()
+                    Button("Mostra nel Finder") { NSWorkspace.shared.activateFileViewerSelecting([local.installDir]) }
                     Button("Elimina modello") { local.remove() }
                 }
             case .downloading(let f):

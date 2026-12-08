@@ -60,7 +60,7 @@ enum OpenAIClient {
 
     private static func requireKey() throws -> String {
         let k = AIConfig.openAIKey
-        guard !k.isEmpty else { throw AIError("Manca la chiave API di OpenAI: aprila in Foldoki ▸ Impostazioni (⌘,).") }
+        guard !k.isEmpty else { throw AIError("Manca la chiave API di OpenAI: aprila in Foldoki Image ▸ Impostazioni (⌘,).") }
         return k
     }
 

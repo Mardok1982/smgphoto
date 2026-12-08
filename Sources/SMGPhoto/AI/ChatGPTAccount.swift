@@ -16,7 +16,7 @@ final class ChatGPTAccount: ObservableObject {
     static let resource = "https://api.openai.com/v1"
     static let scopes = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
     static let planScope = "chatgpt.tokens.use.direct"
-    static let appName = "Foldoki"
+    static let appName = "Foldoki Image"
     static let modelKey = "chatGPTPlanModel"
 
     struct Credentials: Codable {
@@ -331,7 +331,7 @@ final class ChatGPTAccount: ObservableObject {
     private static func planError(code: String?, message: String?, status: Int) -> AIError {
         switch code {
         case "subscription_sharing_usage_limit_exceeded":
-            return AIError("Hai raggiunto il limite d'uso del piano ChatGPT per Foldoki. Controlla in ChatGPT ▸ Impostazioni ▸ Utilizzo.")
+            return AIError("Hai raggiunto il limite d'uso del piano ChatGPT per Foldoki Image. Controlla in ChatGPT ▸ Impostazioni ▸ Utilizzo.")
         case "subscription_sharing_user_not_eligible":
             return AIError("Il tuo account ChatGPT non può usare il piano in app esterne (serve Plus o Pro).")
         case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable":
@@ -458,10 +458,10 @@ final class LoopbackServer {
             for item in comps.queryItems ?? [] { params[item.name] = item.value ?? "" }
             let ok = params["code"] != nil
             let html = """
-            <html><head><meta charset="utf-8"><title>Foldoki</title></head>
+            <html><head><meta charset="utf-8"><title>Foldoki Image</title></head>
             <body style="font-family:-apple-system,sans-serif;background:#1e1e1e;color:#eee;text-align:center;padding-top:80px">
             <h1>\(ok ? "Collegato a ChatGPT ✓" : "Accesso non completato")</h1>
-            <p>Puoi chiudere questa pagina e tornare a Foldoki.</p></body></html>
+            <p>Puoi chiudere questa pagina e tornare a Foldoki Image.</p></body></html>
             """
             self.reply(conn, status: "200 OK", body: html)
             self.finish(.success(params))
