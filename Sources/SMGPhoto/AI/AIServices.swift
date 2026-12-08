@@ -36,32 +36,15 @@ enum Keychain {
 
 enum AIConfig {
     static let openAIModelKey = "openAIImageModel"
-    static let claudeModelKey = "claudeModel"
     static let defaultOpenAIModel = "gpt-image-2"
-    static let defaultClaudeModel = "claude-sonnet-5-5"
 
     static var openAIKey: String { Keychain.get("openai") ?? "" }
-    static var claudeKey: String { Keychain.get("claude") ?? "" }
     static var openAIModel: String {
         let v = UserDefaults.standard.string(forKey: openAIModelKey) ?? ""
         return v.isEmpty ? defaultOpenAIModel : v
     }
-    /// Chi fa i compiti testuali (prompt, analisi, auto-regolazione): "auto", "chatgpt" o "claude".
-    static let assistantKey = "assistantProvider"
-    @MainActor static var useChatGPTPlan: Bool {
-        let v = UserDefaults.standard.string(forKey: assistantKey) ?? "auto"
-        switch v {
-        case "chatgpt": return true
-        case "claude": return false
-        default: return ChatGPTAccount.shared.isSignedIn || claudeKey.isEmpty
-        }
-    }
-    @MainActor static var assistantName: String { useChatGPTPlan ? "ChatGPT" : "Claude" }
-
-    static var claudeModel: String {
-        let v = UserDefaults.standard.string(forKey: claudeModelKey) ?? ""
-        return v.isEmpty ? defaultClaudeModel : v
-    }
+    /// Prompt, analisi e auto-regolazione passano dall'abbonamento ChatGPT.
+    static let assistantName = "ChatGPT"
 }
 
 struct AIError: LocalizedError {
@@ -150,44 +133,12 @@ enum OpenAIClient {
     }
 }
 
-// MARK: - Anthropic (Claude): prompt, analisi, auto-regolazione
+// MARK: - Assistente (ChatGPT con abbonamento): prompt, analisi, auto-regolazione
 
-enum ClaudeClient {
-    /// Invia al servizio scelto: piano ChatGPT (senza API key) oppure API di Claude.
+enum AssistantClient {
+    /// Invia la richiesta all'abbonamento ChatGPT collegato (nessuna API key).
     static func send(system: String?, text: String, image: CGImage? = nil, maxTokens: Int = 1500) async throws -> String {
-        if await AIConfig.useChatGPTPlan {
-            return try await ChatGPTAccount.shared.respond(system: system, text: text, image: image)
-        }
-        let key = AIConfig.claudeKey
-        guard !key.isEmpty else { throw AIError("Collega ChatGPT oppure inserisci la chiave di Claude in Foldoki ▸ Impostazioni (⌘,).") }
-        var content: [[String: Any]] = []
-        if let image, let jpg = IU.jpeg(IU.fit(image, maxDimension: 1568), quality: 0.85) {
-            content.append(["type": "image",
-                            "source": ["type": "base64", "media_type": "image/jpeg", "data": jpg.base64EncodedString()]])
-        }
-        content.append(["type": "text", "text": text])
-        var body: [String: Any] = ["model": AIConfig.claudeModel, "max_tokens": maxTokens,
-                                   "messages": [["role": "user", "content": content]]]
-        if let system { body["system"] = system }
-
-        var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 120
-        req.setValue(key, forHTTPHeaderField: "x-api-key")
-        req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        req.setValue("application/json", forHTTPHeaderField: "content-type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            let msg = (json?["error"] as? [String: Any])?["message"] as? String ?? "errore \(http.statusCode)"
-            throw AIError("Claude: \(msg)")
-        }
-        let blocks = json?["content"] as? [[String: Any]] ?? []
-        let text = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
-        guard !text.isEmpty else { throw AIError("Claude non ha risposto.") }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await ChatGPTAccount.shared.respond(system: system, text: text, image: image)
     }
 
     static func improvePrompt(_ prompt: String, forFill: Bool) async throws -> String {
@@ -210,7 +161,7 @@ enum ClaudeClient {
         return try await send(system: system, text: text, image: image)
     }
 
-    /// Chiede a Claude valori di regolazione e li converte in impostazioni del livello.
+    /// Chiede a ChatGPT valori di regolazione e li converte in impostazioni del livello.
     static func autoAdjust(_ image: CGImage, current: AdjustmentSettings) async throws -> AdjustmentSettings {
         let text = """
         Guarda la foto e proponi una correzione equilibrata e naturale. Rispondi SOLO con un oggetto JSON \

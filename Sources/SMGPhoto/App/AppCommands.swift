@@ -149,10 +149,6 @@ struct AppCommands: Commands {
                 openWindow(id: "web-assistant")
             }
             .keyboardShortcut("g", modifiers: [.command, .shift])
-            Button("Apri Claude (abbonamento)") {
-                WebAssistantModel.shared.open(.claude, for: doc)
-                openWindow(id: "web-assistant")
-            }
             Divider()
             Button("Genera immagine (ChatGPT)…") { doc?.sideTab = .ai }
             Button("Riempimento generativo (ChatGPT)…") { doc?.sideTab = .ai }
@@ -161,8 +157,8 @@ struct AppCommands: Commands {
             Button("Seleziona soggetto") { doc?.selectSubject(at: nil, mode: .replace) }
             Button("Rimuovi sfondo") { doc?.removeBackground() }
             Divider()
-            Button("Analizza immagine (assistente)") { doc?.claudeAnalyze() }
-            Button("Auto-regolazione (assistente)") { doc?.claudeAutoAdjust() }
+            Button("Analizza immagine (ChatGPT)") { doc?.aiAnalyze() }
+            Button("Auto-regolazione (ChatGPT)") { doc?.aiAutoAdjust() }
         }
 
         CommandGroup(before: .toolbar) {

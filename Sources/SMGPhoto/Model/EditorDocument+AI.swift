@@ -3,12 +3,9 @@ import AppKit
 import CoreGraphics
 
 enum ChatApp {
-    case chatGPT, claude
+    case chatGPT
     var url: URL {
-        switch self {
-        case .chatGPT: URL(string: "https://chatgpt.com/")!
-        case .claude: URL(string: "https://claude.ai/new")!
-        }
+        URL(string: "https://chatgpt.com/")!
     }
 }
 
@@ -23,9 +20,9 @@ extension EditorDocument {
         return (1024, 1024, "1024x1024")
     }
 
-    // MARK: Senza API (abbonamento ChatGPT / Claude)
+    // MARK: Senza API (abbonamento ChatGPT)
 
-    /// Copia l'immagine (o la selezione) negli appunti e apre ChatGPT o Claude nel browser.
+    /// Copia l'immagine (o la selezione) negli appunti e apre ChatGPT nel browser.
     func handOff(to app: ChatApp) {
         guard let full = flattenedImage() else { return }
         var img = full
@@ -225,7 +222,7 @@ extension EditorDocument {
         if fromCurrent, !isEmpty, let full = flattenedImage() {
             start = IU.resampleCG(IU.flattenOnWhite(full) ?? full, width: 512, height: 512)
         }
-        let canTranslate = translate && (ChatGPTAccount.shared.isSignedIn || !AIConfig.claudeKey.isEmpty)
+        let canTranslate = translate && ChatGPTAccount.shared.isSignedIn
         let cancelFlag = CancelFlag()
         busyCancel = { cancelFlag.cancel() }
         busy = canTranslate ? "Traduco il prompt in inglese…" : "Preparo il modello…"
@@ -233,7 +230,7 @@ extension EditorDocument {
             defer { busy = nil; busyCancel = nil }
             var englishPrompt = p
             if canTranslate {
-                englishPrompt = (try? await ClaudeClient.send(
+                englishPrompt = (try? await AssistantClient.send(
                     system: "Translate the user's image prompt into concise English for Stable Diffusion. Keep all visual details. Reply with the prompt only.",
                     text: p, maxTokens: 300)) ?? p
             }
@@ -293,28 +290,28 @@ extension EditorDocument {
         }
     }
 
-    // MARK: Claude
+    // MARK: Assistente (ChatGPT)
 
-    func claudeImprovePrompt(_ text: String, forFill: Bool) async -> String? {
+    func aiImprovePrompt(_ text: String, forFill: Bool) async -> String? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { alert("Scrivi prima un'idea, anche breve."); return nil }
         busy = "\(AIConfig.assistantName) sta migliorando il prompt…"
         defer { busy = nil }
         do {
-            return try await ClaudeClient.improvePrompt(t, forFill: forFill)
+            return try await AssistantClient.improvePrompt(t, forFill: forFill)
         } catch {
             alert(error.localizedDescription)
             return nil
         }
     }
 
-    func claudeAnalyze() {
+    func aiAnalyze() {
         guard let img = flattenedImage() else { return }
         busy = "\(AIConfig.assistantName) sta analizzando l'immagine…"
         Task {
             defer { busy = nil }
             do {
-                claudeOutput = try await ClaudeClient.analyze(img)
+                aiOutput = try await AssistantClient.analyze(img)
                 sideTab = .ai
             } catch {
                 alert(error.localizedDescription)
@@ -322,7 +319,7 @@ extension EditorDocument {
         }
     }
 
-    func claudeAutoAdjust() {
+    func aiAutoAdjust() {
         guard let l = requireActive() else { return }
         var tmp = l
         tmp.adjust = AdjustmentSettings()
@@ -335,7 +332,7 @@ extension EditorDocument {
             defer { busy = nil }
             do {
                 let current = layers.first { $0.id == id }?.adjust ?? AdjustmentSettings()
-                let s = try await ClaudeClient.autoAdjust(img, current: current)
+                let s = try await AssistantClient.autoAdjust(img, current: current)
                 checkpoint("Auto-regolazione AI")
                 update(id) { $0.adjust = s }
                 sideTab = .adjust

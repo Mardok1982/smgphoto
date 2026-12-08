@@ -2,36 +2,19 @@ import SwiftUI
 
 struct SettingsView: View {
     @State private var openAIKey = Keychain.get("openai") ?? ""
-    @State private var claudeKey = Keychain.get("claude") ?? ""
     @AppStorage(AIConfig.openAIModelKey) private var openAIModel = AIConfig.defaultOpenAIModel
-    @AppStorage(AIConfig.claudeModelKey) private var claudeModel = AIConfig.defaultClaudeModel
-    @AppStorage(AIConfig.assistantKey) private var assistant = "auto"
     @State private var saved = false
 
     var body: some View {
         Form {
             ChatGPTPlanSection()
             LocalModelSection()
-            Section("Chi fa prompt, analisi e auto-regolazione") {
-                Picker("Assistente", selection: $assistant) {
-                    Text("Automatico (ChatGPT se collegato)").tag("auto")
-                    Text("ChatGPT · abbonamento").tag("chatgpt")
-                    Text("Claude · API").tag("claude")
-                }
-            }
             Section("ChatGPT · API OpenAI (a consumo, per creare immagini)") {
                 SecureField("Chiave API", text: $openAIKey)
                 TextField("Modello immagini", text: $openAIModel)
                 Text("Usato per: generare immagini, riempimento generativo, upscaling AI. Alcuni account OpenAI devono verificare l'organizzazione prima di usare i modelli GPT Image.")
                     .font(.caption).foregroundStyle(.secondary)
                 Link("Crea una chiave OpenAI", destination: URL(string: "https://platform.openai.com/api-keys")!)
-            }
-            Section("Claude · API Anthropic (a consumo)") {
-                SecureField("Chiave API", text: $claudeKey)
-                TextField("Modello", text: $claudeModel)
-                Text("Usato per: migliorare i prompt, analizzare l'immagine, auto-regolazione.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Link("Crea una chiave Anthropic", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
             }
             Section {
                 HStack {
@@ -41,7 +24,6 @@ struct SettingsView: View {
                     if saved { Label("Salvate", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                     Button("Salva") {
                         Keychain.set(openAIKey, for: "openai")
-                        Keychain.set(claudeKey, for: "claude")
                         saved = true
                     }
                     .keyboardShortcut(.defaultAction)
@@ -51,7 +33,6 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 560, height: 640)
         .onChange(of: openAIKey) { _, _ in saved = false }
-        .onChange(of: claudeKey) { _, _ in saved = false }
     }
 }
 

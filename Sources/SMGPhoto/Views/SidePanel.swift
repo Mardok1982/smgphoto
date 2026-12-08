@@ -103,7 +103,7 @@ struct AdjustPanel: View {
                         .help("Rende definitive regolazioni ed effetti sul livello")
                 }
                 Button {
-                    doc.claudeAutoAdjust()
+                    doc.aiAutoAdjust()
                 } label: {
                     Label("Auto-regolazione AI", systemImage: "sparkles")
                         .frame(maxWidth: .infinity)
@@ -318,7 +318,7 @@ struct AIPanel: View {
             if !keysPresent {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("ChatGPT non collegato", systemImage: "key.fill").font(.headline)
-                    Text("In Foldoki ▸ Impostazioni premi «Continua con ChatGPT» (usa il tuo abbonamento) o inserisci le chiavi API. «Genera nel web» e la selezione del soggetto funzionano anche senza.")
+                    Text("In Foldoki ▸ Impostazioni premi «Continua con ChatGPT» (usa il tuo abbonamento) o inserisci la chiave API. «Genera nel web» e la selezione del soggetto funzionano anche senza.")
                         .font(.caption)
                     SettingsLink { Text("Apri Impostazioni") }
                 }
@@ -326,19 +326,15 @@ struct AIPanel: View {
                 .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
             }
 
-            GroupBox("ChatGPT e Claude · il tuo abbonamento") {
+            GroupBox("ChatGPT · il tuo abbonamento") {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Si aprono dentro Foldoki: accedi una volta e usi il tuo abbonamento, anche per creare immagini. Quello che scarichi o copi dalla chat arriva qui come nuovo livello.")
+                    Text("Si apre dentro Foldoki: accedi una volta e usi il tuo abbonamento, anche per creare immagini. Quello che scarichi o copi dalla chat arriva qui come nuovo livello.")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Button {
                             WebAssistantModel.shared.open(.chatGPT, for: doc)
                             openWindow(id: "web-assistant")
                         } label: { Label("Apri ChatGPT", systemImage: "bubble.left.and.text.bubble.right") }
-                        Button {
-                            WebAssistantModel.shared.open(.claude, for: doc)
-                            openWindow(id: "web-assistant")
-                        } label: { Label("Apri Claude", systemImage: "bubble.left.and.text.bubble.right") }
                     }
                     Button("Invia l'immagine alla chat") {
                         WebAssistantModel.shared.open(WebAssistantModel.shared.service, for: doc)
@@ -371,7 +367,7 @@ struct AIPanel: View {
                     Toggle("Sfondo trasparente", isOn: $transparent)
                     HStack {
                         Button {
-                            Task { if let p = await doc.claudeImprovePrompt(genPrompt, forFill: false) { genPrompt = p } }
+                            Task { if let p = await doc.aiImprovePrompt(genPrompt, forFill: false) { genPrompt = p } }
                         } label: { Label("Migliora prompt", systemImage: "wand.and.stars") }
                         Spacer()
                         Button("Genera") {
@@ -403,7 +399,7 @@ struct AIPanel: View {
                         .lineLimit(2...4)
                     HStack {
                         Button {
-                            Task { if let p = await doc.claudeImprovePrompt(fillPrompt, forFill: true) { fillPrompt = p } }
+                            Task { if let p = await doc.aiImprovePrompt(fillPrompt, forFill: true) { fillPrompt = p } }
                         } label: { Label("Migliora", systemImage: "wand.and.stars") }
                             .disabled(fillPrompt.isEmpty)
                         Spacer()
@@ -454,23 +450,23 @@ struct AIPanel: View {
             GroupBox("Assistente · \(AIConfig.assistantName)") {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Button("Analizza immagine") { doc.claudeAnalyze() }
-                        Button("Auto-regolazione") { doc.claudeAutoAdjust() }
+                        Button("Analizza immagine") { doc.aiAnalyze() }
+                        Button("Auto-regolazione") { doc.aiAutoAdjust() }
                     }
-                    if !doc.claudeOutput.isEmpty {
-                        Text(doc.claudeOutput)
+                    if !doc.aiOutput.isEmpty {
+                        Text(doc.aiOutput)
                             .font(.callout)
                             .textSelection(.enabled)
                             .padding(8)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
-                        Button("Cancella risposta") { doc.claudeOutput = "" }
+                        Button("Cancella risposta") { doc.aiOutput = "" }
                     }
                 }
                 .controlSize(.small)
             }
         }
-        .onAppear { keysPresent = !AIConfig.openAIKey.isEmpty || !AIConfig.claudeKey.isEmpty || ChatGPTAccount.shared.isSignedIn }
+        .onAppear { keysPresent = !AIConfig.openAIKey.isEmpty || ChatGPTAccount.shared.isSignedIn }
     }
 }
 
@@ -538,7 +534,7 @@ struct LocalGenerationBox: View {
                 LabeledSlider(title: "Quanto cambiarla", value: $strength, range: 0.15...0.9)
             }
             Toggle("Ingrandisci 2× (Real-ESRGAN) → 1024 px", isOn: $upscale)
-            Toggle("Traduci il prompt in inglese (con ChatGPT o Claude)", isOn: $translate)
+            Toggle("Traduci il prompt in inglese (con ChatGPT collegato)", isOn: $translate)
             HStack {
                 Text("Circa 30–60 secondi su chip Apple").font(.caption2).foregroundStyle(.secondary)
                 Spacer()

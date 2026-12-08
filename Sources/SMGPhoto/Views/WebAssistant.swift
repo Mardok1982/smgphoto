@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import WebKit
 
-/// ChatGPT e Claude dentro Foldoki: si usa l'abbonamento (anche per generare immagini)
+/// ChatGPT dentro Foldoki: si usa l'abbonamento (anche per generare immagini)
 /// senza uscire dal programma. Le immagini scaricate o copiate arrivano nel documento.
 @MainActor
 final class WebAssistantModel: NSObject, ObservableObject {
@@ -131,7 +131,7 @@ final class WebAssistantModel: NSObject, ObservableObject {
 }
 
 extension ChatApp {
-    var title: String { self == .chatGPT ? "ChatGPT" : "Claude" }
+    var title: String { "ChatGPT" }
 }
 
 // MARK: - Navigazione, finestre, caricamento file, download
@@ -198,13 +198,7 @@ struct WebAssistantView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Picker("", selection: $model.service) {
-                    Text("ChatGPT").tag(ChatApp.chatGPT)
-                    Text("Claude").tag(ChatApp.claude)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 200)
+                Label("ChatGPT", systemImage: "bubble.left.and.text.bubble.right").font(.headline)
                 Button { model.webView(for: model.service).goBack() } label: { Image(systemName: "chevron.left") }
                     .help("Indietro")
                 Button { model.webView(for: model.service).reload() } label: { Image(systemName: "arrow.clockwise") }

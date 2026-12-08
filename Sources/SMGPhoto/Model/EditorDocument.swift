@@ -40,7 +40,7 @@ final class EditorDocument: ObservableObject, Identifiable {
     /// Se impostato, la finestra di attesa mostra il pulsante «Annulla».
     @Published var busyCancel: (() -> Void)?
     @Published var alertMessage: String?
-    @Published var claudeOutput = ""
+    @Published var aiOutput = ""
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
 

@@ -59,14 +59,14 @@ che oggi sono sostituiti dall'AI.
 | Funzione | Chi la fa | Costo |
 |---|---|---|
 | Selezione soggetto, rimozione sfondo | Apple Vision, sul Mac | gratis, anche offline |
-| Genera nel web / Copia e apri ChatGPT o Claude | il tuo abbonamento, nel browser | nessun costo in più |
+| Genera nel web / Apri ChatGPT | il tuo abbonamento, nel browser | nessun costo in più |
 | Migliora prompt, analizza immagine, auto-regolazione con «Continua con ChatGPT» | il tuo piano ChatGPT Plus/Pro, senza API key | nessun costo in più (limiti del piano) |
 | Upscaling AI (Real-ESRGAN) | sul Mac, con Core ML | gratis, anche offline |
+| Genera immagini sul Mac (Stable Diffusion 1.5, Image Playground) | sul Mac | gratis, modello da 1,6 GB scaricato una volta |
 | Genera immagine, riempimento generativo, upscaling via ChatGPT | API di OpenAI (GPT Image) | a consumo |
-| Migliora prompt, analizza immagine, auto-regolazione | API di Anthropic (Claude) | a consumo |
 
-Le chiavi API si inseriscono in **SMGPhoto ▸ Impostazioni** (⌘,) e restano nel Portachiavi del Mac.
-Nelle stesse impostazioni puoi cambiare il nome del modello (predefiniti: `gpt-image-2` e `claude-sonnet-5-5`).
+La chiave API di OpenAI (facoltativa) si inserisce in **SMGPhoto ▸ Impostazioni** (⌘,) e restano nel Portachiavi del Mac.
+Nelle stesse impostazioni puoi cambiare il nome del modello (predefinito: `gpt-image-2`).
 
 ### Continua con ChatGPT (senza API key)
 In **Impostazioni** premi «Continua con ChatGPT»: si apre il browser, accedi e consenti a SMGPhoto di usare il tuo piano.
@@ -82,7 +82,7 @@ intera con sfondo sfocato o a colore. Esporta tutto in una cartella o apri un fo
 - **Genera nel web**: scrivi il prompt nel pannello AI e premi «Genera nel web con il tuo abbonamento».
   Si apre ChatGPT con il prompt già scritto; quando l'immagine è pronta fai clic destro ▸ **Copia immagine**
   e torna in SMGPhoto: l'immagine arriva da sola come nuovo livello.
-- **Copia e apri ChatGPT / Claude**: copia l'immagine (o la selezione) da modificare; poi incolla il risultato con ⌘V.
+- **Apri ChatGPT**: copia l'immagine (o la selezione) da modificare; poi incolla il risultato con ⌘V.
 
 ## Formato .smgphoto
 

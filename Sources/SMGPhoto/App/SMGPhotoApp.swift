@@ -11,7 +11,7 @@ struct SMGPhotoApp: App {
         }
         .commands { AppCommands() }
 
-        Window("ChatGPT e Claude", id: "web-assistant") {
+        Window("ChatGPT", id: "web-assistant") {
             WebAssistantView()
                 .buttonStyle(FoldokiButtonStyle())
                 .preferredColorScheme(.dark)
