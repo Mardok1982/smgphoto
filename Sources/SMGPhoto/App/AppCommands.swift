@@ -138,8 +138,16 @@ struct AppCommands: Commands {
                 .keyboardShortcut("s", modifiers: [.command, .option])
             Button("Rimuovi sfondo (AI)") { doc?.removeBackground() }
             Divider()
-            Button("Riempi con il colore di primo piano") { doc?.fillSelection(with: doc?.fgColor ?? .black) }
+            Button("Riempi con il colore di primo piano") { doc?.fillShortcut(background: false, preserveTransparency: false) }
                 .keyboardShortcut(.delete, modifiers: [.option])
+            Button("Riempi con il colore di sfondo") {
+                if !TextFocus.send("deleteToBeginningOfLine:") { doc?.fillShortcut(background: true, preserveTransparency: false) }
+            }
+            .keyboardShortcut(.delete, modifiers: [.command])
+            Button("Riempi l'oggetto con il colore di primo piano") { doc?.fillShortcut(background: false, preserveTransparency: true) }
+                .keyboardShortcut(.delete, modifiers: [.option, .shift])
+            Button("Riempi l'oggetto con il colore di sfondo") { doc?.fillShortcut(background: true, preserveTransparency: true) }
+                .keyboardShortcut(.delete, modifiers: [.command, .shift])
             Button("Cancella contenuto selezionato") { doc?.clearSelectionContent() }
         }
 

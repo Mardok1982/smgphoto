@@ -216,6 +216,35 @@ enum SelfTest {
             check(abs((doc.activeShape?.x ?? 0) - (x0 + 15)) < 0.5 && doc.movePreview.isEmpty, "sposta forma (resta al suo posto)")
         }
 
+        // Secchiello, riempimento dell'oggetto, pennello maschera
+        let bd = EditorDocument()
+        bd.newDocument(width: 200, height: 100, dpi: 72, background: .white)
+        bd.newEmptyLayer()
+        bd.selectPath(CGPath(rect: CGRect(x: 20, y: 20, width: 60, height: 60), transform: nil), mode: .replace)
+        bd.fillSelection(with: RGBAColor(r: 0, g: 0, b: 1)); bd.deselect()
+        bd.bucketAllLayers = true
+        bd.bucketFill(at: CGPoint(x: 150, y: 50), color: RGBAColor(r: 1, g: 0, b: 0))
+        let bf = bd.flattenedImage()
+        check(bf.flatMap { IU.sample($0, at: CGPoint(x: 150, y: 50)) }.map { $0.r > 0.9 && $0.b < 0.1 } ?? false
+              && bf.flatMap { IU.sample($0, at: CGPoint(x: 50, y: 50)) }.map { $0.b > 0.9 } ?? false, "secchiello (contiguo, rispetta i bordi)")
+        bd.layers = Array(bd.layers.prefix(1)); bd.activeLayerID = bd.layers[0].id
+        bd.newEmptyLayer()
+        bd.selectPath(CGPath(ellipseIn: CGRect(x: 120, y: 20, width: 60, height: 60), transform: nil), mode: .replace)
+        bd.fillSelection(with: .black); bd.deselect()
+        bd.fgColor = RGBAColor(r: 0, g: 0.8, b: 0)
+        bd.fillShortcut(background: false, preserveTransparency: true)
+        let of = bd.flattenedImage()
+        check(of.flatMap { IU.sample($0, at: CGPoint(x: 150, y: 50)) }.map { $0.g > 0.7 && $0.r < 0.1 } ?? false
+              && of.flatMap { IU.sample($0, at: CGPoint(x: 60, y: 50)) }.map { $0.r > 0.9 } ?? false, "riempi solo l'oggetto (⇧⌥⌫)")
+        if let ss = StrokeSession(canvas: bd.canvasSize, size: 40, hardness: 1, color: .black) {
+            ss.dab(at: CGPoint(x: 150, y: 50))
+            bd.updateMaskStroke(buffer: ss.ciImage(), reveal: false, opacity: 1)
+            bd.commitMaskStroke()
+        }
+        let mf = bd.flattenedImage()
+        check(bd.activeLayer?.mask != nil && (mf.flatMap { IU.sample($0, at: CGPoint(x: 150, y: 50)) }.map { $0.r > 0.9 && $0.g > 0.9 } ?? false),
+              "pennello maschera nasconde")
+
         // Salva e riapri .smgphoto
         let file = tmp.appendingPathComponent("prova.smgphoto")
         do {

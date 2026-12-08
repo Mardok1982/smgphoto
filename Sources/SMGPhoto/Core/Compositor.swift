@@ -49,14 +49,21 @@ enum Compositor {
 
     /// Livello pronto per la fusione: contenuto + regolazioni + effetti + maschera + opacità.
     /// `level` > 0 lavora su una copia ridotta (1/2^level) per l'anteprima a schermo.
-    static func renderedParts(_ layer: Layer, contentOverride: CIImage? = nil, includeOpacity: Bool = true, level: Int = 0) -> LayerParts {
+    static func renderedParts(_ layer: Layer, contentOverride: CIImage? = nil, maskOverride: CIImage? = nil,
+                              includeOpacity: Bool = true, level: Int = 0) -> LayerParts {
         let s = scale(level)
         var img = contentOverride ?? content(of: layer, level: level)
         img = adjusted(img, layer.adjust, scale: s)
         var parts = layer.effects.any ? EffectsRenderer.parts(img, layer.effects, scale: s) : LayerParts(below: [], body: img)
         func finish(_ i: CIImage) -> CIImage {
             var r = i
-            if let m = layer.mask, layer.maskEnabled { r = applyMask(r, mask: m, level: level) }
+            if let mo = maskOverride {
+                let f = CIFilter.blendWithMask()
+                f.inputImage = r; f.backgroundImage = CIImage.empty(); f.maskImage = mo
+                r = (f.outputImage ?? r).cropped(to: r.extent)
+            } else if let m = layer.mask, layer.maskEnabled {
+                r = applyMask(r, mask: m, level: level)
+            }
             if includeOpacity { r = withOpacity(r, layer.opacity) }
             return r
         }
@@ -70,12 +77,13 @@ enum Compositor {
         renderedParts(layer, contentOverride: contentOverride, includeOpacity: includeOpacity, level: level).flattened()
     }
 
-    static func composite(_ layers: [Layer], canvas: CGSize, overrides: [UUID: CIImage] = [:], level: Int = 0) -> CIImage {
+    static func composite(_ layers: [Layer], canvas: CGSize, overrides: [UUID: CIImage] = [:],
+                          maskOverrides: [UUID: CIImage] = [:], level: Int = 0) -> CIImage {
         let s = scale(level)
         let rect = CGRect(x: 0, y: 0, width: canvas.width * s, height: canvas.height * s)
         var acc = CIImage(color: CIColor.clear).cropped(to: rect)
         for layer in layers where layer.visible {
-            let parts = renderedParts(layer, contentOverride: overrides[layer.id], level: level)
+            let parts = renderedParts(layer, contentOverride: overrides[layer.id], maskOverride: maskOverrides[layer.id], level: level)
             for b in parts.below { acc = blend(b.image, over: acc, mode: b.blend) }
             acc = blend(parts.body, over: acc, mode: layer.blendMode)
         }

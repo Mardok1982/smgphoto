@@ -562,6 +562,12 @@ final class CanvasNSView: NSView {
         case .subject:
             doc.selectSubject(at: dp, mode: dragMode)
             isDragging = false
+        case .maskBrush:
+            guard doc.requireActive() != nil else { isDragging = false; return }
+            stroke = StrokeSession(canvas: doc.canvasSize, size: doc.brushSize, hardness: doc.brushHardness, color: .black)
+            doc.isInteracting = true
+            stroke?.dab(at: dp)
+            pushStroke()
         case .brush, .eraser:
             guard doc.requireActive(raster: true) != nil else { isDragging = false; return }
             stroke = StrokeSession(canvas: doc.canvasSize, size: doc.brushSize, hardness: doc.brushHardness,
@@ -570,7 +576,7 @@ final class CanvasNSView: NSView {
             stroke?.dab(at: dp)
             pushStroke()
         case .fill:
-            doc.fillSelection(with: e.modifierFlags.contains(.option) ? doc.bgColor : doc.fgColor)
+            doc.bucketFill(at: dp, color: e.modifierFlags.contains(.option) ? doc.bgColor : doc.fgColor)
             isDragging = false
         case .eyedropper:
             doc.pickColor(at: dp, background: e.modifierFlags.contains(.option))
@@ -612,7 +618,7 @@ final class CanvasNSView: NSView {
             lassoPoints.append(dp)
         case .shape:
             if cornerDrag != nil { dragCorner(to: dp) }
-        case .brush, .eraser:
+        case .brush, .eraser, .maskBrush:
             stroke?.line(to: dp)
             pushStroke()
         case .eyedropper:
@@ -673,6 +679,9 @@ final class CanvasNSView: NSView {
                 tsession?.drag = .none
                 if let q = tsession?.quad { tsession?.startQuad = q }
             }
+        case .maskBrush:
+            doc.commitMaskStroke()
+            stroke = nil
         case .brush, .eraser:
             doc.commitStroke(name: doc.tool == .brush ? "Pennello" : "Gomma")
             stroke = nil
@@ -689,7 +698,11 @@ final class CanvasNSView: NSView {
 
     private func pushStroke() {
         guard let img = stroke?.ciImage() else { return }
-        doc.updateStroke(buffer: img, eraser: doc.tool == .eraser, opacity: doc.brushOpacity)
+        if doc.tool == .maskBrush {
+            doc.updateMaskStroke(buffer: img, reveal: doc.maskPaintReveal, opacity: doc.brushOpacity)
+        } else {
+            doc.updateStroke(buffer: img, eraser: doc.tool == .eraser, opacity: doc.brushOpacity)
+        }
         needsDisplay = true
     }
 
@@ -721,7 +734,9 @@ final class CanvasNSView: NSView {
             switch ch {
             case "[": doc.brushSize = max(1, (doc.brushSize * 0.85).rounded()); needsDisplay = true; return
             case "]": doc.brushSize = min(1500, (doc.brushSize * 1.18 + 1).rounded()); needsDisplay = true; return
-            case "x": doc.swapColors(); return
+            case "x":
+                if doc.tool == .maskBrush { doc.maskPaintReveal.toggle() } else { doc.swapColors() }
+                return
             case "d": doc.resetColors(); return
             default:
                 if let t = Tool.allCases.first(where: { $0.shortcut == ch }) {

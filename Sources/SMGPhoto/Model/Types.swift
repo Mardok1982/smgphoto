@@ -228,7 +228,7 @@ enum SelectionMode: String, CaseIterable, Identifiable {
 
 enum Tool: String, CaseIterable, Identifiable {
     case move, marquee, ellipse, lasso, polyLasso, subject
-    case brush, eraser, gradient, fill
+    case brush, maskBrush, eraser, gradient, fill
     case shape, text, eyedropper, crop
     case hand, zoom
 
@@ -244,9 +244,10 @@ enum Tool: String, CaseIterable, Identifiable {
         case .shape: "Forme"
         case .subject: "Selezione soggetto (AI)"
         case .brush: "Pennello"
+        case .maskBrush: "Pennello maschera"
         case .eraser: "Gomma"
         case .gradient: "Sfumatura"
-        case .fill: "Riempi selezione"
+        case .fill: "Secchiello"
         case .eyedropper: "Contagocce"
         case .text: "Testo"
         case .crop: "Taglierina"
@@ -265,6 +266,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .shape: "square.on.circle"
         case .subject: "person.crop.rectangle"
         case .brush: "paintbrush.pointed"
+        case .maskBrush: "theatermask.and.paintbrush"
         case .eraser: "eraser"
         case .gradient: "circle.lefthalf.filled"
         case .fill: "drop.fill"
@@ -286,6 +288,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .shape: "u"
         case .subject: "w"
         case .brush: "b"
+        case .maskBrush: "q"
         case .eraser: "e"
         case .gradient: "g"
         case .fill: "k"
@@ -300,7 +303,7 @@ enum Tool: String, CaseIterable, Identifiable {
     /// Mette un divisore nella barra degli strumenti dopo questo strumento.
     var groupEnd: Bool { [.subject, .fill, .crop].contains(self) }
     var isSelectionTool: Bool { [.marquee, .ellipse, .lasso, .polyLasso, .subject].contains(self) }
-    var usesBrush: Bool { self == .brush || self == .eraser }
+    var usesBrush: Bool { self == .brush || self == .eraser || self == .maskBrush }
 }
 
 // MARK: - Varie

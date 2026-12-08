@@ -337,6 +337,56 @@ enum IU {
         return result
     }
 
+    /// Maschera del secchiello: pixel simili al punto di partenza (entro la tolleranza 0…255).
+    static func floodMask(_ img: CGImage, seed: CGPoint, tolerance: Int, contiguous: Bool) -> CGImage? {
+        let w = img.width, h = img.height
+        guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                                space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let gctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                   space: gray, bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let sp = ctx.data?.bindMemory(to: UInt8.self, capacity: w * h * 4),
+              let op = gctx.data?.bindMemory(to: UInt8.self, capacity: w * h) else { return nil }
+        memset(op, 0, w * h)
+        let sx = min(w - 1, max(0, Int(seed.x))), sy = min(h - 1, max(0, h - 1 - Int(seed.y)))   // riga dall'alto
+        let s0 = (sy * w + sx) * 4
+        let r0 = Int(sp[s0]), g0 = Int(sp[s0 + 1]), b0 = Int(sp[s0 + 2]), a0 = Int(sp[s0 + 3])
+        let tol = max(0, min(255, tolerance))
+        @inline(__always) func match(_ i: Int) -> Bool {
+            let o = i * 4
+            return abs(Int(sp[o]) - r0) <= tol && abs(Int(sp[o + 1]) - g0) <= tol &&
+                   abs(Int(sp[o + 2]) - b0) <= tol && abs(Int(sp[o + 3]) - a0) <= tol
+        }
+        if !contiguous {
+            for i in 0..<(w * h) where match(i) { op[i] = 255 }
+        } else {
+            // Riempimento a scansione di righe (veloce anche su immagini grandi).
+            var stack: [(Int, Int)] = [(sx, sy)]
+            while let item = stack.popLast() {
+                let (x0, y) = item
+                let row = y * w
+                if op[row + x0] != 0 || !match(row + x0) { continue }
+                var x1 = x0
+                while x1 > 0 && op[row + x1 - 1] == 0 && match(row + x1 - 1) { x1 -= 1 }
+                var x2 = x0
+                while x2 < w - 1 && op[row + x2 + 1] == 0 && match(row + x2 + 1) { x2 += 1 }
+                for x in x1...x2 { op[row + x] = 255 }
+                for ny in [y - 1, y + 1] where ny >= 0 && ny < h {
+                    let nrow = ny * w
+                    var x = x1
+                    while x <= x2 {
+                        if op[nrow + x] == 0 && match(nrow + x) {
+                            stack.append((x, ny))
+                            while x <= x2 && op[nrow + x] == 0 && match(nrow + x) { x += 1 }
+                        }
+                        x += 1
+                    }
+                }
+            }
+        }
+        return gctx.makeImage()
+    }
+
     /// Contorno della maschera (per le "formiche marcianti") con Apple Vision.
     static func outline(for mask: CGImage) -> CGPath? {
         let req = VNDetectContoursRequest()

@@ -21,6 +21,19 @@ struct OptionsBar: View {
     @ViewBuilder
     private var content: some View {
         switch doc.tool {
+        case .maskBrush:
+            Picker("", selection: $doc.maskPaintReveal) {
+                Text("Nascondi (nero)").tag(false)
+                Text("Mostra (bianco)").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 200)
+            compactSlider("Dimensione", $doc.brushSize, 1...800, format: "%.0f px")
+            compactSlider("Durezza", $doc.brushHardness, 0...1, format: "%.0f%%", scale: 100)
+            compactSlider("Opacità", $doc.brushOpacity, 0.01...1, format: "%.0f%%", scale: 100)
+            Text("Dipinge solo sulla maschera del livello · X scambia").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+
         case .brush, .eraser:
             compactSlider("Dimensione", $doc.brushSize, 1...800, format: "%.0f px")
             compactSlider("Durezza", $doc.brushHardness, 0...1, format: "%.0f%%", scale: 100)
@@ -92,8 +105,12 @@ struct OptionsBar: View {
                 .foregroundStyle(.secondary).lineLimit(1)
 
         case .fill:
+            compactSlider("Tolleranza", $doc.bucketTolerance, 0...255, format: "%.0f")
+            Toggle("Contiguo", isOn: $doc.bucketContiguous).toggleStyle(.checkbox)
+            Toggle("Tutti i livelli", isOn: $doc.bucketAllLayers).toggleStyle(.checkbox)
+            Divider().frame(height: 18)
             Button("Riempi selezione") { doc.fillSelection(with: doc.fgColor) }
-            Text("Clic sull'immagine: riempie la selezione (⌥ con il colore di sfondo)").foregroundStyle(.secondary)
+            Text("Clic: colore di primo piano · ⌥ clic: colore di sfondo").font(.caption).foregroundStyle(.secondary).lineLimit(1)
 
         case .eyedropper:
             Text("Clic: colore di primo piano · ⌥ clic: colore di sfondo").foregroundStyle(.secondary)

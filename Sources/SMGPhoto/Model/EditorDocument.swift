@@ -30,6 +30,14 @@ final class EditorDocument: ObservableObject, Identifiable {
     @Published var selectionMode: SelectionMode = .replace
     @Published var feather: Double = 0
     @Published var cropRect: CGRect?
+    // Secchiello e pennello maschera
+    @Published var bucketTolerance: Double = 32
+    @Published var bucketContiguous = true
+    @Published var bucketAllLayers = false
+    @Published var maskPaintReveal = false
+    /// Anteprima della maschera durante il pennello maschera.
+    var maskOverride: (id: UUID, image: CIImage)? { didSet { contentChanged() } }
+
     /// Impostazioni per la prossima forma disegnata.
     @Published var shapeDraft = ShapeProps()
 
@@ -104,7 +112,11 @@ final class EditorDocument: ObservableObject, Identifiable {
                 return m
             }
         }
-        return Compositor.composite(list, canvas: canvasSize, overrides: overrides, level: level)
+        var maskOverrides: [UUID: CIImage] = [:]
+        if let m = maskOverride {
+            maskOverrides[m.id] = level == 0 ? m.image : m.image.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        }
+        return Compositor.composite(list, canvas: canvasSize, overrides: overrides, maskOverrides: maskOverrides, level: level)
     }
 
     /// Immagine finale del documento. In "preview" è ridotta per restare fluida durante i trascinamenti.
