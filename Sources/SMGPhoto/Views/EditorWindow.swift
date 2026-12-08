@@ -33,7 +33,7 @@ struct EditorWindow: View {
             Text(doc.alertMessage ?? "")
         }
         .overlay {
-            if let b = doc.busy { BusyOverlay(text: b) }
+            if let b = doc.busy { BusyOverlay(text: b, onCancel: doc.busyCancel) }
         }
         .onAppear {
             DocumentStore.shared.trackOpen(doc)
@@ -56,12 +56,14 @@ struct EditorWindow: View {
 
 struct BusyOverlay: View {
     let text: String
+    var onCancel: (() -> Void)? = nil
     var body: some View {
         ZStack {
             Color.black.opacity(0.35).ignoresSafeArea()
             VStack(spacing: 14) {
                 ProgressView().controlSize(.large)
-                Text(text).font(.headline)
+                Text(text).font(.headline).monospacedDigit()
+                if let onCancel { Button("Annulla", action: onCancel) }
             }
             .padding(28)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))

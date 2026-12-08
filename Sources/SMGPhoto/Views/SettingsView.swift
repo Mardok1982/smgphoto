@@ -11,6 +11,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             ChatGPTPlanSection()
+            LocalModelSection()
             Section("Chi fa prompt, analisi e auto-regolazione") {
                 Picker("Assistente", selection: $assistant) {
                     Text("Automatico (ChatGPT se collegato)").tag("auto")
@@ -94,5 +95,32 @@ struct ChatGPTPlanSection: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .task { if account.isSignedIn && account.models.isEmpty { try? await account.loadModels() } }
+    }
+}
+
+struct LocalModelSection: View {
+    @ObservedObject private var local = LocalGenerator.shared
+
+    var body: some View {
+        Section("Generazione sul Mac (Stable Diffusion)") {
+            switch local.state {
+            case .ready:
+                HStack {
+                    Label("Modello installato (\(local.sizeOnDisk))", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Spacer()
+                    Button("Elimina modello") { local.remove() }
+                }
+            case .downloading(let f):
+                ProgressView(value: f) { Text("Download… \(Int(f * 100))%") }
+            case .installing:
+                Text("Installazione…")
+            default:
+                HStack {
+                    Text("Modello non installato (\(LocalGenerator.downloadSizeLabel)).")
+                    Spacer()
+                    Button("Scarica") { local.download() }
+                }
+            }
+        }
     }
 }

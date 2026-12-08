@@ -349,6 +349,8 @@ struct AIPanel: View {
                 .controlSize(.small)
             }
 
+            LocalGenerationBox(doc: doc, prompt: $genPrompt)
+
             GroupBox("Genera immagine · ChatGPT") {
                 VStack(alignment: .leading, spacing: 6) {
                     TextEditor(text: $genPrompt)
@@ -469,5 +471,101 @@ struct AIPanel: View {
             }
         }
         .onAppear { keysPresent = !AIConfig.openAIKey.isEmpty || !AIConfig.claudeKey.isEmpty || ChatGPTAccount.shared.isSignedIn }
+    }
+}
+
+/// Generazione sul Mac: Stable Diffusion (foto) e Image Playground (illustrazioni).
+struct LocalGenerationBox: View {
+    @ObservedObject var doc: EditorDocument
+    @Binding var prompt: String
+    @ObservedObject private var local = LocalGenerator.shared
+    @AppStorage("localEngine") private var engine = "sd"
+    @AppStorage("localSteps") private var steps = 25.0
+    @AppStorage("localGuidance") private var guidance = 7.5
+    @AppStorage("localUpscale") private var upscale = true
+    @AppStorage("localTranslate") private var translate = true
+    @State private var negative = "blurry, low quality, deformed, watermark, text"
+    @State private var fromCurrent = false
+    @State private var strength = 0.6
+    @State private var style: PlaygroundStyleChoice = .illustration
+
+    var body: some View {
+        GroupBox("Genera sul Mac · gratis, senza internet") {
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("", selection: $engine) {
+                    Text("Foto (Stable Diffusion)").tag("sd")
+                    Text("Illustrazioni (Apple)").tag("apple")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                TextEditor(text: $prompt)
+                    .font(.callout)
+                    .frame(height: 60)
+                    .scrollContentBackground(.hidden)
+                    .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
+
+                if engine == "sd" { sdControls } else { appleControls }
+            }
+            .controlSize(.small)
+        }
+    }
+
+    @ViewBuilder
+    private var sdControls: some View {
+        switch local.state {
+        case .notInstalled, .failed:
+            if case .failed(let msg) = local.state {
+                Text(msg).font(.caption).foregroundStyle(.red)
+            }
+            Text("Serve il modello Stable Diffusion 1.5 ottimizzato da Apple: \(LocalGenerator.downloadSizeLabel), si scarica una sola volta.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button {
+                local.download()
+            } label: { Label("Scarica il modello (\(LocalGenerator.downloadSizeLabel))", systemImage: "arrow.down.circle") }
+            Link("Licenza del modello (CreativeML Open RAIL-M)", destination: LocalGenerator.licenseURL).font(.caption)
+        case .downloading(let f):
+            ProgressView(value: f) { Text("Download del modello… \(Int(f * 100))%").font(.caption) }
+            Button("Annulla download") { local.cancelDownload() }
+        case .installing:
+            ProgressView { Text("Installazione del modello…").font(.caption) }
+        case .ready:
+            TextField("Da evitare (in inglese)", text: $negative)
+            LabeledSlider(title: "Passi", value: $steps, range: 10...50)
+            LabeledSlider(title: "Fedeltà al prompt", value: $guidance, range: 3...15)
+            Toggle("Parti dall'immagine aperta", isOn: $fromCurrent).disabled(doc.isEmpty)
+            if fromCurrent {
+                LabeledSlider(title: "Quanto cambiarla", value: $strength, range: 0.15...0.9)
+            }
+            Toggle("Ingrandisci 2× (Real-ESRGAN) → 1024 px", isOn: $upscale)
+            Toggle("Traduci il prompt in inglese (con ChatGPT o Claude)", isOn: $translate)
+            HStack {
+                Text("Circa 30–60 secondi su chip Apple").font(.caption2).foregroundStyle(.secondary)
+                Spacer()
+                Button("Genera") {
+                    doc.localGenerate(prompt: prompt, negative: negative, steps: Int(steps), guidance: guidance,
+                                      fromCurrent: fromCurrent, strength: strength, upscale: upscale, translate: translate)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var appleControls: some View {
+        Picker("Stile", selection: $style) {
+            ForEach(PlaygroundStyleChoice.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        Text(PlaygroundGenerator.isSupportedOS
+             ? "Usa Apple Intelligence (deve essere attivo nelle Impostazioni di Sistema). Niente download."
+             : "Richiede macOS 15.4 o successivo con Apple Intelligence.")
+            .font(.caption).foregroundStyle(.secondary)
+        HStack {
+            Spacer()
+            Button("Genera") { doc.playgroundGenerate(prompt: prompt, style: style) }
+                .buttonStyle(.borderedProminent)
+                .disabled(!PlaygroundGenerator.isSupportedOS)
+        }
     }
 }

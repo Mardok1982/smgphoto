@@ -210,6 +210,89 @@ extension EditorDocument {
         }
     }
 
+    // MARK: Generazione sul Mac (senza internet)
+
+    /// Stable Diffusion locale. Se `fromCurrent` usa l'immagine aperta come punto di partenza.
+    func localGenerate(prompt: String, negative: String, steps: Int, guidance: Double,
+                       fromCurrent: Bool, strength: Double, upscale: Bool, translate: Bool) {
+        let p = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !p.isEmpty else { alert("Scrivi cosa vuoi generare."); return }
+        guard let res = LocalGenerator.shared.resourceDir() else {
+            alert("Prima scarica il modello di Stable Diffusion (pannello AI ▸ Genera sul Mac).")
+            return
+        }
+        var start: CGImage?
+        if fromCurrent, !isEmpty, let full = flattenedImage() {
+            start = IU.resampleCG(IU.flattenOnWhite(full) ?? full, width: 512, height: 512)
+        }
+        let canTranslate = translate && (ChatGPTAccount.shared.isSignedIn || !AIConfig.claudeKey.isEmpty)
+        let cancelFlag = CancelFlag()
+        busyCancel = { cancelFlag.cancel() }
+        busy = canTranslate ? "Traduco il prompt in inglese…" : "Preparo il modello…"
+        Task {
+            defer { busy = nil; busyCancel = nil }
+            var englishPrompt = p
+            if canTranslate {
+                englishPrompt = (try? await ClaudeClient.send(
+                    system: "Translate the user's image prompt into concise English for Stable Diffusion. Keep all visual details. Reply with the prompt only.",
+                    text: p, maxTokens: 300)) ?? p
+            }
+            busy = "Generazione sul Mac… preparazione"
+            let seed = UInt32.random(in: 1...UInt32.max)
+            do {
+                let img: CGImage = try await Task.detached(priority: .userInitiated) {
+                    try LocalGenerator.generate(resources: res, prompt: englishPrompt, negative: negative, steps: steps,
+                                                guidance: guidance, seed: seed, start: start, strength: strength) { step, total in
+                        Task { @MainActor in self.busy = "Generazione sul Mac… passo \(min(step + 1, total)) di \(total)" }
+                        return !cancelFlag.isCancelled
+                    }
+                }.value
+                if cancelFlag.isCancelled { return }
+                var result = img
+                if upscale && LocalUpscaler.isAvailable {
+                    busy = "Ingrandisco 2× con Real-ESRGAN…"
+                    result = (try? await Task.detached { try LocalUpscaler.upscale(img, factor: 2, quality: .fast) { _ in } }.value) ?? img
+                }
+                placeGenerated(result, name: "Locale · " + String(p.prefix(24)), replacingCanvasShape: start != nil)
+            } catch {
+                if !cancelFlag.isCancelled { alert(error.localizedDescription) }
+            }
+        }
+    }
+
+    /// Image Playground di Apple (illustrazioni, animazione, schizzi).
+    func playgroundGenerate(prompt: String, style: PlaygroundStyleChoice) {
+        let p = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !p.isEmpty else { alert("Scrivi cosa vuoi generare."); return }
+        busy = "Image Playground sta disegnando…"
+        Task {
+            defer { busy = nil }
+            do {
+                let img = try await PlaygroundGenerator.generate(prompt: p, style: style)
+                guard let n = IU.normalize(img) else { return }
+                placeGenerated(n, name: "Playground · " + String(p.prefix(24)), replacingCanvasShape: false)
+            } catch {
+                alert(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Mette l'immagine generata in un nuovo documento o come nuovo livello.
+    private func placeGenerated(_ img: CGImage, name: String, replacingCanvasShape: Bool) {
+        if isEmpty {
+            loadImageDocument(img, name: name)
+            return
+        }
+        checkpoint("Immagine generata")
+        if replacingCanvasShape {
+            // Variante dell'immagine aperta: riportata alle proporzioni del documento.
+            let fitted = IU.resampleLanczos(img, width: Int(canvasSize.width), height: Int(canvasSize.height)) ?? img
+            addImageLayer(fitted, name: name, fitToCanvas: false)
+        } else {
+            addImageLayer(img, name: name, fitToCanvas: true)
+        }
+    }
+
     // MARK: Claude
 
     func claudeImprovePrompt(_ text: String, forFill: Bool) async -> String? {
@@ -261,4 +344,12 @@ extension EditorDocument {
             }
         }
     }
+}
+
+/// Segnale di annullamento condiviso tra interfaccia e generazione in background.
+final class CancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+    func cancel() { lock.lock(); flag = true; lock.unlock() }
+    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return flag }
 }

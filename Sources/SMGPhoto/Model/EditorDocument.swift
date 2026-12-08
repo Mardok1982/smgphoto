@@ -37,6 +37,8 @@ final class EditorDocument: ObservableObject, Identifiable {
     @Published var activeSheet: SheetKind?
     @Published var sideTab: SideTab = .adjust
     @Published var busy: String?
+    /// Se impostato, la finestra di attesa mostra il pulsante «Annulla».
+    @Published var busyCancel: (() -> Void)?
     @Published var alertMessage: String?
     @Published var claudeOutput = ""
     @Published private(set) var canUndo = false
