@@ -42,6 +42,7 @@ private struct SheetFrame<Content: View>: View {
             .padding(16)
         }
         .frame(width: 480)
+        .buttonStyle(FoldokiButtonStyle())
     }
 }
 

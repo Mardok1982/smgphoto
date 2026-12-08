@@ -21,7 +21,7 @@ enum SMGPhotoFile {
         var errorDescription: String? {
             switch self {
             case .notSMG: "Il file non è un documento SMGPhoto."
-            case .newerVersion: "Il documento è stato creato con una versione più recente di SMGPhoto."
+            case .newerVersion: "Il documento è stato creato con una versione più recente di Foldoki Studio."
             case .corrupted: "Il documento è danneggiato."
             case .encode: "Impossibile salvare uno dei livelli."
             }

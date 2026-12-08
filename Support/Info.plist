@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>SMGPhoto</string>
+    <string>Foldoki Studio</string>
     <key>CFBundleDisplayName</key>
-    <string>SMGPhoto</string>
+    <string>Foldoki Studio - Image Editor</string>
     <key>CFBundleIdentifier</key>
     <string>com.smg.smgphoto</string>
     <key>CFBundleExecutable</key>
@@ -13,7 +13,7 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>0.2.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>CFBundleIconFile</key>

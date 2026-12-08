@@ -65,8 +65,9 @@ struct LayersPanel: View {
     }
 
     private func iconButton(_ icon: String, _ help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon) }
+        Button(action: action) { Image(systemName: icon).frame(width: 22, height: 20) }
             .buttonStyle(.plain)
+            .hoverHand()
             .help(help)
     }
 
@@ -184,6 +185,7 @@ struct LayerRowView: View, Equatable {
         .padding(.vertical, 5)
         .background(data.active ? Color.accentColor.opacity(0.35) : data.selected ? Color.accentColor.opacity(0.18) : Color.clear)
         .contentShape(Rectangle())
+        .hoverHand(corner: 0)
         .onTapGesture(count: 2) { nameDraft = data.name; renaming = id }
         .onTapGesture {
             if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) {

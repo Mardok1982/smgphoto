@@ -8,7 +8,7 @@ ARCHS=(--arch arm64 --arch x86_64)
 swift build -c release "${ARCHS[@]}"
 BIN_DIR=$(swift build -c release "${ARCHS[@]}" --show-bin-path)
 
-APP=build/SMGPhoto.app
+APP="build/Foldoki Studio.app"
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/SMGPhoto" "$APP/Contents/MacOS/SMGPhoto"
@@ -34,5 +34,5 @@ rm -rf "$ICONSET"
 # Firma locale (ad-hoc): necessaria per avviare l'app su Apple Silicon.
 codesign --force --deep --sign - "$APP"
 
-(cd build && ditto -c -k --keepParent SMGPhoto.app SMGPhoto-macOS.zip)
-echo "Pronto: $APP e build/SMGPhoto-macOS.zip"
+(cd build && ditto -c -k --keepParent "Foldoki Studio.app" Foldoki-Studio-macOS.zip)
+echo "Pronto: $APP e build/Foldoki-Studio-macOS.zip"

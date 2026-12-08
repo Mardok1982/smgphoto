@@ -133,6 +133,10 @@ final class CanvasNSView: NSView {
         self.doc = doc
         super.init(frame: .zero)
         wantsLayer = true
+        // Da macOS 14 le viste non ritagliano più il disegno ai propri bordi: senza questo
+        // l'immagine spostata finirebbe sopra la barra degli strumenti.
+        clipsToBounds = true
+        layer?.masksToBounds = true
         doc.viewCommands.sink { [weak self] c in
             MainActor.assumeIsolated { self?.handle(c) }
         }.store(in: &bag)
@@ -449,10 +453,43 @@ final class CanvasNSView: NSView {
         }
     }
 
-    override func resetCursorRects() { addCursorRect(bounds, cursor: toolCursor) }
-    override func cursorUpdate(with event: NSEvent) { toolCursor.set() }
+    override func cursorUpdate(with event: NSEvent) {
+        cursor(at: convert(event.locationInWindow, from: nil)).set()
+    }
+
+    /// Cursore in base a cosa c'è sotto il mouse: maniglie, rotazione, testo, pallini degli angoli…
+    private func cursor(at vp: CGPoint) -> NSCursor {
+        if spaceDown || doc.tool == .hand { return panning ? .closedHand : .openHand }
+        let dp = viewToDoc(vp)
+        switch doc.tool {
+        case .move:
+            if let w = hoverCornerWidget(vp) { _ = w; return .pointingHand }
+            if let cage = hoverCage() {
+                let vq = cage.applying(viewTransform)
+                let pts = cageHandlePoints(vq)
+                if let h = pts.firstIndex(where: { hypot($0.x - vp.x, $0.y - vp.y) <= 8 }) { return Cursors.forHandle(h) }
+                let path = CGMutablePath()
+                path.addLines(between: [vq.bl, vq.br, vq.tr, vq.tl]); path.closeSubpath()
+                if path.contains(vp) { return Cursors.move }
+                if [vq.bl, vq.br, vq.tr, vq.tl].contains(where: { hypot($0.x - vp.x, $0.y - vp.y) <= 28 }) { return Cursors.rotate }
+            }
+            return .arrow
+        case .text:
+            if let l = doc.activeLayer, l.kind == .text {
+                let r = l.frame.applying(viewTransform)
+                if let h = textHandleIndex(r, vp) { return Cursors.forHandle(textToCageIndex(h)) }
+            }
+            return .iBeam
+        case .shape:
+            return hoverCornerWidget(vp) != nil ? .pointingHand : .crosshair
+        default:
+            _ = dp
+            return toolCursor
+        }
+    }
 
     override func mouseMoved(with e: NSEvent) {
+        cursor(at: loc(e)).set()
         let dp = viewToDoc(loc(e))
         mouseDoc = dp
         doc.status.cursor = dp
@@ -1301,4 +1338,20 @@ extension CanvasNSView {
         doc.setShape(cd.id, s)
         needsDisplay = true
     }
+}
+
+// MARK: - Aiuti per i cursori
+
+extension CanvasNSView {
+    fileprivate func hoverCage() -> Quad? { visibleCage?.quad }
+    fileprivate func cageHandlePoints(_ q: Quad) -> [CGPoint] { handlePoints(q) }
+    fileprivate func hoverCornerWidget(_ vp: CGPoint) -> Int? {
+        cornerWidgets().first(where: { hypot(docToView($0.pos).x - vp.x, docToView($0.pos).y - vp.y) <= 7 })?.i
+    }
+    /// Maniglia del riquadro di testo sotto il mouse (ordine di handleRects).
+    fileprivate func textHandleIndex(_ r: CGRect, _ vp: CGPoint) -> Int? {
+        handleRects(for: r).firstIndex(where: { $0.insetBy(dx: -3, dy: -3).contains(vp) })
+    }
+    /// handleRects: 0 bs, 1 basso, 2 bd, 3 dx, 4 ad, 5 alto, 6 as, 7 sx → indici della gabbia.
+    fileprivate func textToCageIndex(_ h: Int) -> Int { [0, 4, 1, 5, 2, 6, 3, 7][h] }
 }

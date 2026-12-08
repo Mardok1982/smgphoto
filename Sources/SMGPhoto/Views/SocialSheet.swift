@@ -108,6 +108,7 @@ struct SocialSheet: View {
             .padding(16)
         }
         .frame(width: 1000, height: 680)
+        .buttonStyle(FoldokiButtonStyle())
         .task { await prepare() }
         .onChange(of: mode) { _, _ in Task { await refreshPreviews() } }
         .onChange(of: bgColor) { _, _ in Task { await refreshPreviews() } }

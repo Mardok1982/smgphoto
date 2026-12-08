@@ -318,7 +318,7 @@ struct AIPanel: View {
             if !keysPresent {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("ChatGPT non collegato", systemImage: "key.fill").font(.headline)
-                    Text("In SMGPhoto ▸ Impostazioni premi «Continua con ChatGPT» (usa il tuo abbonamento) o inserisci le chiavi API. «Genera nel web» e la selezione del soggetto funzionano anche senza.")
+                    Text("In Foldoki Studio ▸ Impostazioni premi «Continua con ChatGPT» (usa il tuo abbonamento) o inserisci le chiavi API. «Genera nel web» e la selezione del soggetto funzionano anche senza.")
                         .font(.caption)
                     SettingsLink { Text("Apri Impostazioni") }
                 }
@@ -328,7 +328,7 @@ struct AIPanel: View {
 
             GroupBox("ChatGPT e Claude · il tuo abbonamento") {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Si aprono dentro SMGPhoto: accedi una volta e usi il tuo abbonamento, anche per creare immagini. Quello che scarichi o copi dalla chat arriva qui come nuovo livello.")
+                    Text("Si aprono dentro Foldoki Studio: accedi una volta e usi il tuo abbonamento, anche per creare immagini. Quello che scarichi o copi dalla chat arriva qui come nuovo livello.")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Button {
@@ -385,7 +385,7 @@ struct AIPanel: View {
                         Label("Genera con il tuo abbonamento ChatGPT", systemImage: "sparkles.rectangle.stack")
                             .frame(maxWidth: .infinity)
                     }
-                    Text("Gratis: si apre ChatGPT dentro SMGPhoto con il prompt già scritto. Quando l'immagine è pronta premi «Scarica» (o clic destro ▸ Copia immagine): arriva qui come nuovo livello. Il pulsante «Genera» invece usa le API (a pagamento).")
+                    Text("Gratis: si apre ChatGPT dentro Foldoki Studio con il prompt già scritto. Quando l'immagine è pronta premi «Scarica» (o clic destro ▸ Copia immagine): arriva qui come nuovo livello. Il pulsante «Genera» invece usa le API (a pagamento).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .controlSize(.small)

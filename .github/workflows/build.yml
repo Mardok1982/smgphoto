@@ -1,4 +1,4 @@
-name: Compila SMGPhoto per macOS
+name: Compila Foldoki Studio per macOS
 
 on:
   push:
@@ -20,10 +20,10 @@ jobs:
       - name: Carica SMGPhoto.app
         uses: actions/upload-artifact@v4
         with:
-          name: SMGPhoto-macOS
-          path: build/SMGPhoto-macOS.zip
+          name: Foldoki-Studio-macOS
+          path: build/Foldoki-Studio-macOS.zip
       - name: Controlli automatici
-        run: SMG_SAMPLES=build/samples SMG_SAMPLES_LOG=1 build/SMGPhoto.app/Contents/MacOS/SMGPhoto --selftest
+        run: SMG_SAMPLES=build/samples SMG_SAMPLES_LOG=1 "build/Foldoki Studio.app/Contents/MacOS/SMGPhoto" --selftest
       - name: Immagini di prova
         uses: actions/upload-artifact@v4
         with:
@@ -32,11 +32,11 @@ jobs:
       - name: Pubblica l'app nel ramo "download"
         if: github.ref == 'refs/heads/main'
         run: |
-          mkdir -p /tmp/dl && cp build/SMGPhoto-macOS.zip /tmp/dl/
+          mkdir -p /tmp/dl && cp build/Foldoki-Studio-macOS.zip /tmp/dl/
           cd /tmp/dl
           git init -q -b download
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add SMGPhoto-macOS.zip
-          git commit -q -m "SMGPhoto ${GITHUB_SHA::7}"
+          git add Foldoki-Studio-macOS.zip
+          git commit -q -m "Foldoki Studio ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" download

@@ -77,7 +77,7 @@ enum OpenAIClient {
 
     private static func requireKey() throws -> String {
         let k = AIConfig.openAIKey
-        guard !k.isEmpty else { throw AIError("Manca la chiave API di OpenAI: aprila in SMGPhoto ▸ Impostazioni (⌘,).") }
+        guard !k.isEmpty else { throw AIError("Manca la chiave API di OpenAI: aprila in Foldoki Studio ▸ Impostazioni (⌘,).") }
         return k
     }
 
@@ -159,7 +159,7 @@ enum ClaudeClient {
             return try await ChatGPTAccount.shared.respond(system: system, text: text, image: image)
         }
         let key = AIConfig.claudeKey
-        guard !key.isEmpty else { throw AIError("Collega ChatGPT oppure inserisci la chiave di Claude in SMGPhoto ▸ Impostazioni (⌘,).") }
+        guard !key.isEmpty else { throw AIError("Collega ChatGPT oppure inserisci la chiave di Claude in Foldoki Studio ▸ Impostazioni (⌘,).") }
         var content: [[String: Any]] = []
         if let image, let jpg = IU.jpeg(IU.fit(image, maxDimension: 1568), quality: 0.85) {
             content.append(["type": "image",

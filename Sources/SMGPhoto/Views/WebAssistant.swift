@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import WebKit
 
-/// ChatGPT e Claude dentro SMGPhoto: si usa l'abbonamento (anche per generare immagini)
+/// ChatGPT e Claude dentro Foldoki Studio: si usa l'abbonamento (anche per generare immagini)
 /// senza uscire dal programma. Le immagini scaricate o copiate arrivano nel documento.
 @MainActor
 final class WebAssistantModel: NSObject, ObservableObject {
@@ -253,7 +253,7 @@ struct WebAssistantView: View {
             WebViewHost(webView: model.webView(for: model.service))
                 .id(model.service)
 
-            Text("Accedi una volta con il tuo account: resta salvato. Per portare un'immagine in SMGPhoto usa «Scarica» nella chat, oppure clic destro ▸ Copia immagine.")
+            Text("Accedi una volta con il tuo account: resta salvato. Per portare un'immagine in Foldoki Studio usa «Scarica» nella chat, oppure clic destro ▸ Copia immagine.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .padding(6)

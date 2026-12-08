@@ -19,13 +19,14 @@ struct EditorWindow: View {
             }
         }
         .frame(minWidth: 1050, minHeight: 680)
+        .buttonStyle(FoldokiButtonStyle())
         .background(WindowConfigurator(doc: doc))
         .focusedSceneObject(doc)
-        .navigationTitle(doc.isEmpty ? "SMGPhoto" : doc.displayName + (doc.isDirty ? " — modificato" : ""))
+        .navigationTitle(doc.isEmpty ? "Foldoki Studio" : doc.displayName + (doc.isDirty ? " — modificato" : ""))
         .sheet(item: $doc.activeSheet) { kind in
             SheetHost(kind: kind, doc: doc)
         }
-        .alert("SMGPhoto", isPresented: Binding(get: { doc.alertMessage != nil },
+        .alert("Foldoki Studio", isPresented: Binding(get: { doc.alertMessage != nil },
                                                 set: { if !$0 { doc.alertMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -74,10 +75,14 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(spacing: 28) {
-            VStack(spacing: 6) {
-                Text("SMGPhoto").font(.system(size: 54, weight: .heavy, design: .rounded))
+            VStack(spacing: 10) {
+                if let logo = NSImage(named: "AppIcon") ?? Bundle.main.image(forResource: "AppIcon") {
+                    Image(nsImage: logo).resizable().frame(width: 150, height: 150)
+                }
+                Text("Foldoki Studio").font(.system(size: 50, weight: .heavy, design: .rounded))
+                Text("IMAGE EDITOR").font(.title3.weight(.semibold)).tracking(4).foregroundStyle(.orange)
                 Text("Fotoritocco essenziale con intelligenza artificiale")
-                    .font(.title3).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(.secondary)
             }
             HStack(spacing: 18) {
                 bigButton("Nuovo documento", "doc.badge.plus") { doc.activeSheet = .newDocument }
@@ -110,6 +115,7 @@ struct WelcomeView: View {
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
+        .hoverHand(corner: 14)
     }
 
     private func loadDropped(_ providers: [NSItemProvider]) {
@@ -139,6 +145,7 @@ struct EditorView: View {
                     .background(Color(nsColor: NSColor(calibratedWhite: 0.17, alpha: 1)))
                 Divider()
                 CanvasRepresentable(doc: doc)
+                    .clipped()
                     .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
                         importDropped(providers)
                         return true
@@ -217,6 +224,7 @@ struct ToolPalette: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .hoverHand()
                 .help("\(t.title) (\(String(t.shortcut).uppercased()))")
                 if t.groupEnd { Divider().frame(width: 30).padding(.vertical, 3) }
             }
