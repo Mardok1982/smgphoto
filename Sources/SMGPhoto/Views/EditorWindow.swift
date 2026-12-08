@@ -22,11 +22,11 @@ struct EditorWindow: View {
         .buttonStyle(FoldokiButtonStyle())
         .background(WindowConfigurator(doc: doc))
         .focusedSceneObject(doc)
-        .navigationTitle(doc.isEmpty ? "Foldoki Studio" : doc.displayName + (doc.isDirty ? " — modificato" : ""))
+        .navigationTitle(doc.isEmpty ? "Foldoki" : doc.displayName + (doc.isDirty ? " — modificato" : ""))
         .sheet(item: $doc.activeSheet) { kind in
             SheetHost(kind: kind, doc: doc)
         }
-        .alert("Foldoki Studio", isPresented: Binding(get: { doc.alertMessage != nil },
+        .alert("Foldoki", isPresented: Binding(get: { doc.alertMessage != nil },
                                                 set: { if !$0 { doc.alertMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -79,7 +79,7 @@ struct WelcomeView: View {
                 if let logo = NSImage(named: "AppIcon") ?? Bundle.main.image(forResource: "AppIcon") {
                     Image(nsImage: logo).resizable().frame(width: 150, height: 150)
                 }
-                Text("Foldoki Studio").font(.system(size: 50, weight: .heavy, design: .rounded))
+                Text("Foldoki").font(.system(size: 54, weight: .heavy, design: .rounded))
                 Text("IMAGE EDITOR").font(.title3.weight(.semibold)).tracking(4).foregroundStyle(.orange)
                 Text("Fotoritocco essenziale con intelligenza artificiale")
                     .font(.callout).foregroundStyle(.secondary)

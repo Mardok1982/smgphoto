@@ -1,4 +1,4 @@
-# Foldoki Studio – Image Editor
+# Foldoki – Image Editor
 
 (progetto «smgphoto»)
 
@@ -9,8 +9,8 @@ Il formato nativo si chiama **.smgphoto**.
 ## Scaricare l'app già pronta
 
 1. Apri la scheda **Actions** del repository e scegli l'ultima esecuzione verde «Compila SMGPhoto per macOS».
-2. Link diretto: https://github.com/Mardok1982/smgphoto/raw/download/Foldoki-Studio-macOS.zip
-3. Scompatta e sposta `Foldoki Studio.app` in Applicazioni.
+2. Link diretto: https://github.com/Mardok1982/smgphoto/raw/download/Foldoki-Image-Editor-macOS.zip
+3. Scompatta e sposta `Foldoki - Image Editor.app` in Applicazioni.
 4. La prima volta: clic destro sull'app ▸ **Apri** ▸ **Apri** (l'app non è firmata da uno sviluppatore Apple registrato).
    Se macOS dice che è danneggiata, apri il Terminale e scrivi: `xattr -cr /Applications/SMGPhoto.app`
 
