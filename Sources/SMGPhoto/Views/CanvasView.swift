@@ -562,6 +562,13 @@ final class CanvasNSView: NSView {
         case .subject:
             doc.selectSubject(at: dp, mode: dragMode)
             isDragging = false
+        case .brush where doc.editingMask && doc.activeLayer?.mask != nil, .eraser where doc.editingMask && doc.activeLayer?.mask != nil:
+            // Maschera selezionata: pennello e gomma lavorano sulla maschera.
+            guard doc.requireActive() != nil else { isDragging = false; return }
+            stroke = StrokeSession(canvas: doc.canvasSize, size: doc.brushSize, hardness: doc.brushHardness, color: .black)
+            doc.isInteracting = true
+            stroke?.dab(at: dp)
+            pushStroke()
         case .maskBrush:
             guard doc.requireActive() != nil else { isDragging = false; return }
             stroke = StrokeSession(canvas: doc.canvasSize, size: doc.brushSize, hardness: doc.brushHardness, color: .black)
@@ -682,6 +689,9 @@ final class CanvasNSView: NSView {
         case .maskBrush:
             doc.commitMaskStroke()
             stroke = nil
+        case .brush where doc.maskOverride != nil, .eraser where doc.maskOverride != nil:
+            doc.commitMaskStroke()
+            stroke = nil
         case .brush, .eraser:
             doc.commitStroke(name: doc.tool == .brush ? "Pennello" : "Gomma")
             stroke = nil
@@ -700,6 +710,11 @@ final class CanvasNSView: NSView {
         guard let img = stroke?.ciImage() else { return }
         if doc.tool == .maskBrush {
             doc.updateMaskStroke(buffer: img, reveal: doc.maskPaintReveal, opacity: doc.brushOpacity)
+        } else if doc.editingMask && doc.activeLayer?.mask != nil {
+            // Pennello: colore di primo piano chiaro = mostra, scuro = nasconde. Gomma: mostra.
+            let fg = doc.fgColor
+            let light = (fg.r * 0.3 + fg.g * 0.59 + fg.b * 0.11) > 0.5
+            doc.updateMaskStroke(buffer: img, reveal: doc.tool == .eraser ? true : light, opacity: doc.brushOpacity)
         } else {
             doc.updateStroke(buffer: img, eraser: doc.tool == .eraser, opacity: doc.brushOpacity)
         }

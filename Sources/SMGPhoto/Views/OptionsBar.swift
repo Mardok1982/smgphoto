@@ -33,6 +33,17 @@ struct OptionsBar: View {
             compactSlider("Durezza", $doc.brushHardness, 0...1, format: "%.0f%%", scale: 100)
             compactSlider("Opacità", $doc.brushOpacity, 0.01...1, format: "%.0f%%", scale: 100)
             Text("Dipinge solo sulla maschera del livello · X scambia").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if doc.activeLayer?.mask != nil {
+                Button("Elimina maschera") { doc.deleteMask() }
+                    .help("Toglie la maschera: l'immagine torna come era")
+            }
+
+        case .brush where doc.editingMask && doc.activeLayer?.mask != nil, .eraser where doc.editingMask && doc.activeLayer?.mask != nil:
+            Label("Stai dipingendo sulla maschera", systemImage: "theatermasks").foregroundStyle(.orange)
+            compactSlider("Dimensione", $doc.brushSize, 1...800, format: "%.0f px")
+            compactSlider("Durezza", $doc.brushHardness, 0...1, format: "%.0f%%", scale: 100)
+            Text(doc.tool == .eraser ? "La gomma mostra (bianco)" : "Nero nasconde, bianco mostra (colore di primo piano)").font(.caption).foregroundStyle(.secondary)
+            Button("Torna all'immagine") { doc.editingMask = false }
 
         case .brush, .eraser:
             compactSlider("Dimensione", $doc.brushSize, 1...800, format: "%.0f px")

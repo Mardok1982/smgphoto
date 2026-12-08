@@ -35,6 +35,10 @@ final class EditorDocument: ObservableObject, Identifiable {
     @Published var bucketContiguous = true
     @Published var bucketAllLayers = false
     @Published var maskPaintReveal = false
+    /// La maschera del livello attivo è selezionata: pennello e gomma dipingono sulla maschera.
+    @Published var editingMask = false
+    /// Mostra la maschera in bianco e nero al posto dell'immagine (⌥ clic sulla miniatura).
+    var viewMaskID: UUID? { didSet { contentChanged() } }
     /// Anteprima della maschera durante il pennello maschera.
     var maskOverride: (id: UUID, image: CIImage)? { didSet { contentChanged() } }
 
@@ -101,6 +105,14 @@ final class EditorDocument: ObservableObject, Identifiable {
         let k = Compositor.scale(level)
         for o in [strokeOverride, transformOverride].compactMap({ $0 }) {
             overrides[o.id] = level == 0 ? o.image : o.image.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        }
+        if let vid = viewMaskID, let l = layers.first(where: { $0.id == vid }), l.mask != nil || maskOverride?.id == vid {
+            // Vista della sola maschera (come ⌥ clic in Photoshop).
+            let s = Compositor.scale(level)
+            var m = (maskOverride?.id == vid ? maskOverride!.image : IU.maskCI(l.mask!))
+            if level > 0 { m = m.transformed(by: CGAffineTransform(scaleX: s, y: s)) }
+            let r = CGRect(x: 0, y: 0, width: canvasSize.width * s, height: canvasSize.height * s)
+            return m.composited(over: CIImage(color: CIColor.black).cropped(to: r)).cropped(to: r)
         }
         if let tid = editingTextLayerID { overrides[tid] = CIImage.empty() }
         var list = layers
@@ -444,6 +456,8 @@ final class EditorDocument: ObservableObject, Identifiable {
     func deleteMask() {
         guard activeLayer?.mask != nil else { return }
         editActive("Elimina maschera") { $0.mask = nil }
+        editingMask = false
+        viewMaskID = nil
     }
 
     func applyMask() {

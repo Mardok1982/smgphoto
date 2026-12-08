@@ -95,6 +95,28 @@ extension EditorDocument {
     func selectOnly(_ id: UUID) {
         selectedLayerIDs = []
         activeLayerID = id
+        editingMask = false
+    }
+
+    /// Clic sulla miniatura della maschera: la seleziona per dipingerci sopra.
+    func targetMask(_ id: UUID) {
+        selectedLayerIDs = []
+        activeLayerID = id
+        editingMask = true
+        if !tool.usesBrush { tool = .maskBrush }
+    }
+
+    /// ⌘ clic sulla miniatura: carica la maschera come selezione.
+    func loadMaskAsSelection(_ id: UUID) {
+        guard let m = layers.first(where: { $0.id == id })?.mask else { return }
+        checkpoint("Selezione dalla maschera")
+        guard let b = IU.maskBounds(m) else { selection = nil; return }
+        selection = Selection(mask: m, outline: IU.outline(for: m), bounds: b)
+    }
+
+    /// ⌥ clic sulla miniatura: mostra/nasconde la vista della sola maschera.
+    func toggleMaskView(_ id: UUID) {
+        viewMaskID = viewMaskID == id ? nil : id
     }
 
     /// Rettangolo dei pixel visibili di un livello (coordinate del documento).

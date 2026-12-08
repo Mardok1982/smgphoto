@@ -84,6 +84,8 @@ struct LayersPanel: View {
         LayerRowData(id: layer.id, name: layer.name, visible: layer.visible, locked: layer.locked, kind: layer.kind,
                      shapeIcon: layer.shape?.kind.icon, thumb: doc.thumbnail(for: layer),
                      maskThumb: doc.maskThumbnail(for: layer), maskEnabled: layer.maskEnabled,
+                     maskTargeted: doc.editingMask && layer.id == doc.activeLayerID,
+                     maskViewed: doc.viewMaskID == layer.id,
                      hasMask: layer.mask != nil, active: layer.id == doc.activeLayerID,
                      selected: doc.selectedLayerIDs.contains(layer.id), badges: badges(layer),
                      renaming: renaming == layer.id)
@@ -119,6 +121,8 @@ struct LayerRowData: Equatable {
     var thumb: CGImage
     var maskThumb: CGImage?
     var maskEnabled: Bool
+    var maskTargeted: Bool
+    var maskViewed: Bool
     var hasMask: Bool
     var active: Bool
     var selected: Bool
@@ -128,7 +132,7 @@ struct LayerRowData: Equatable {
     static func == (a: LayerRowData, b: LayerRowData) -> Bool {
         a.id == b.id && a.name == b.name && a.visible == b.visible && a.locked == b.locked && a.kind == b.kind &&
         a.shapeIcon == b.shapeIcon && a.thumb === b.thumb && a.maskThumb === b.maskThumb &&
-        a.maskEnabled == b.maskEnabled && a.hasMask == b.hasMask && a.active == b.active &&
+        a.maskEnabled == b.maskEnabled && a.maskTargeted == b.maskTargeted && a.maskViewed == b.maskViewed && a.hasMask == b.hasMask && a.active == b.active &&
         a.selected == b.selected && a.badges == b.badges && a.renaming == b.renaming
     }
 }
@@ -152,11 +156,37 @@ struct LayerRowView: View, Equatable {
             .buttonStyle(.plain)
 
             thumb(data.thumb)
+                .overlay(RoundedRectangle(cornerRadius: 2)
+                    .stroke(data.active && !data.maskTargeted ? Color.white : Color.clear, lineWidth: 1.5))
+                .onTapGesture { doc.selectOnly(id) }
             if let m = data.maskThumb {
                 thumb(m)
-                    .opacity(data.maskEnabled ? 1 : 0.35)
-                    .onTapGesture { doc.activeLayerID = id; doc.toggleMaskEnabled() }
-                    .help("Maschera di livello (clic per attivare/disattivare)")
+                    .overlay(alignment: .center) {
+                        if !data.maskEnabled {
+                            Image(systemName: "xmark").font(.system(size: 22, weight: .bold)).foregroundStyle(.red)
+                        }
+                    }
+                    .overlay(RoundedRectangle(cornerRadius: 2)
+                        .stroke(data.maskTargeted ? Color.white : (data.maskViewed ? Color.orange : Color.clear), lineWidth: 1.5))
+                    .onTapGesture {
+                        let f = NSEvent.modifierFlags
+                        if f.contains(.shift) { doc.activeLayerID = id; doc.toggleMaskEnabled() }
+                        else if f.contains(.command) { doc.loadMaskAsSelection(id) }
+                        else if f.contains(.option) { doc.toggleMaskView(id) }
+                        else { doc.targetMask(id) }
+                    }
+                    .help("Clic: seleziona la maschera · ⇧ clic: disattiva/attiva · ⌥ clic: mostra la maschera · ⌘ clic: carica come selezione · clic destro: altre opzioni")
+                    .contextMenu {
+                        Button("Seleziona la maschera (per dipingerla)") { doc.targetMask(id) }
+                        Button(data.maskEnabled ? "Disattiva maschera" : "Attiva maschera") { doc.activeLayerID = id; doc.toggleMaskEnabled() }
+                        Button(data.maskViewed ? "Torna all'immagine" : "Mostra solo la maschera") { doc.toggleMaskView(id) }
+                        Button("Carica come selezione") { doc.loadMaskAsSelection(id) }
+                        Divider()
+                        Button("Inverti maschera") { doc.activeLayerID = id; doc.invertMask() }
+                        Button("Applica maschera (rende definitivo)") { doc.activeLayerID = id; doc.applyMask() }
+                        Divider()
+                        Button("Elimina maschera (torna all'originale)", role: .destructive) { doc.activeLayerID = id; doc.deleteMask() }
+                    }
             }
 
             if data.renaming {

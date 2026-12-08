@@ -245,6 +245,17 @@ enum SelfTest {
         check(bd.activeLayer?.mask != nil && (mf.flatMap { IU.sample($0, at: CGPoint(x: 150, y: 50)) }.map { $0.r > 0.9 && $0.g > 0.9 } ?? false),
               "pennello maschera nasconde")
 
+        // Maschera: carica come selezione ed elimina (torna all'originale)
+        if let id = bd.activeLayerID {
+            bd.loadMaskAsSelection(id)
+            check(bd.selection != nil, "maschera caricata come selezione")
+            bd.deselect()
+            bd.deleteMask()
+            let back = bd.flattenedImage()
+            check(bd.activeLayer?.mask == nil && (back.flatMap { IU.sample($0, at: CGPoint(x: 150, y: 50)) }.map { $0.g > 0.7 } ?? false),
+                  "elimina maschera: l'immagine torna originale")
+        }
+
         // Salva e riapri .smgphoto
         let file = tmp.appendingPathComponent("prova.smgphoto")
         do {
