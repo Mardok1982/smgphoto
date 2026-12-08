@@ -25,8 +25,9 @@ Per creare `SMGPhoto.app`: `bash scripts/build_app.sh` (il risultato è in `buil
 opacità, 16 metodi di fusione, maschere di livello, livelli di testo modificabili.
 
 **Strumenti**: Sposta (V), Selezione rettangolare (M) ed ellittica (O), Lazo (L), Selezione soggetto AI (W),
-Pennello (B), Gomma (E), Sfumatura (G), Riempi (K), Contagocce (I), Testo (T), Taglierina (C), Mano (H), Zoom (Z).
+Pennello (B), Pennello maschera (Q), Gomma (E), Sfumatura (G), Secchiello (K), Contagocce (I), Testo (T), Taglierina (C), Mano (H), Zoom (Z).
 Selezioni con aggiungi (⇧), sottrai (⌥), interseca (⇧⌥) e sfumatura del bordo.
+Riempimenti: ⌥⌫ primo piano, ⌘⌫ sfondo (selezione o livello); con ⇧ solo l'oggetto, mantenendo la trasparenza.
 
 **Regolazioni** (non distruttive, per livello): esposizione, luminosità, contrasto, alte luci, ombre, gamma,
 saturazione, vividezza, temperatura, tinta, tonalità, seppia, bianco e nero, negativo, nitidezza,
